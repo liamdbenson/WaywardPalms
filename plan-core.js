@@ -369,6 +369,7 @@
       const [z0, z1] = openingSpan(o, H[i]);
       if (!(z0 >= 0)) errors.push(`Opening ${o.id}: sill must be ≥ 0`);
       if (o.height != null && !(o.height > 0)) errors.push(`Opening ${o.id}: height must be > 0`);
+      if (o.glass != null && typeof o.glass !== 'boolean') errors.push(`Opening ${o.id}: glass must be true or false`);
       if (o.height != null && z0 + o.height > H[i] + OPEN_TOL) warnings.push(`Opening ${o.id}: top (${formatFtIn(z0 + o.height)}) is above wall ${o.wall} height ${formatFtIn(H[i])}; clipped to the wall`);
       if (!perWall.has(o.wall)) perWall.set(o.wall, []);
       perWall.get(o.wall).push([s0, s1, o.id]);
@@ -404,6 +405,13 @@
         if (r.wall && !FACE_INTO_ROOM[r.wall]) errors.push(`finishes.rules[${k}]: wall must be north, south, east or west`);
       });
       for (const [id, p] of Object.entries(paints)) if (!hexRgb(p.hex)) errors.push(`Paint ${id}: hex "${p.hex}" is not #RRGGBB`);
+      const bb = plan.finishes.baseboard;
+      if (bb) {
+        if (!(bb.height > 0 && bb.height < 2)) errors.push('finishes.baseboard.height must be between 0 and 2 ft');
+        if (!(bb.thickness > 0 && bb.thickness < 0.25)) errors.push('finishes.baseboard.thickness must be between 0 and 3"');
+        if (bb.color && !hexRgb(bb.color)) errors.push(`finishes.baseboard.color "${bb.color}" is not #RRGGBB`);
+        for (const id of bb.exceptRooms || []) if (!rooms.has(id)) errors.push(`finishes.baseboard.exceptRooms: room ${id} does not exist`);
+      }
       const fl = plan.finishes.floor;
       if (fl) {
         const m = (plan.floorings || {})[fl.material];
@@ -606,7 +614,15 @@
             const s = hg === 'start' ? sp.s0 + DOOR_LEAF_T / 2 : sp.s1 - DOOR_LEAF_T / 2;
             const base = add(add(w.a, mul(f.u, s)), mul(f.n, sideSign * (f.h + leafW / 2)));
             const ang = Math.atan2(f.n[1], f.n[0]);
-            doorsM.box(base[0], 0.02, base[1], leafW, zTop - 0.02, DOOR_LEAF_T, ang);
+            if (!o.glass) { doorsM.box(base[0], 0.02, base[1], leafW, zTop - 0.02, DOOR_LEAF_T, ang); continue; }
+            // glass door: a narrow frame (2 1/2" stiles, 7" bottom rail, 3" top rail) around a glass pane
+            const sw = 2.5 / 12, rb = 7 / 12, rt = 3 / 12, inner = leafW - 2 * sw;
+            const at2 = x => add(base, mul(f.n, x));
+            for (const x of [-(leafW / 2 - sw / 2), leafW / 2 - sw / 2]) { const q = at2(x); doorsM.box(q[0], 0.02, q[1], sw, zTop - 0.02, DOOR_LEAF_T, ang); }
+            doorsM.box(base[0], 0.02, base[1], inner, rb, DOOR_LEAF_T, ang);
+            doorsM.box(base[0], zTop - rt, base[1], inner, rt, DOOR_LEAF_T, ang);
+            const g0 = at2(-inner / 2), g1 = at2(inner / 2);
+            glassM.quad(X(g0, 0.02 + rb), X(g1, 0.02 + rb), X(g1, zTop - rt), X(g0, zTop - rt), [f.u[0], 0, f.u[1]]);
           }
         }
       }
@@ -627,6 +643,36 @@
         }
       }
     });
+    // baseboards: along every finished wall face, stopping at floor-level openings and at fixtures
+    const bbM = new MeshBuf(); let baseboardFeet = 0; const baseboardRuns = [];
+    const bb = plan.finishes && plan.finishes.baseboard;
+    if (bb) {
+      const bbRgb = hexRgb(bb.color) || [1, 1, 1], hB = bb.height, tB = bb.thickness, skip = new Set(bb.exceptRooms || []);
+      bbM.col = []; bbM.base = bbRgb;
+      plan.walls.forEach((w, i) => {
+        const Ji = J[i], f = Ji.frame, Hi = H[i];
+        for (const side of [1, -1]) {
+          const span = side > 0 ? Ji.sP : Ji.sM, nrm = mul(f.n, side);
+          const sideName = side > 0 ? 'right' : 'left';
+          let ivs = faceRuns(plan, w, side, span[0], span[1]).filter(r => r.room && !skip.has(r.room)).map(r => [r.s0, r.s1]);
+          const cut = (a0, a1) => { ivs = ivs.flatMap(([a, b]) => [[a, Math.min(b, a0)], [Math.max(a, a1), b]]).filter(([a, b]) => b - a > 1e-3); };
+          for (const o of plan.openings) if (o.wall === w.id && openingSpan(o, Hi)[0] < hB) cut(o.offset - o.width / 2, o.offset + o.width / 2);
+          for (const fx of plan.fixtures || []) if (fx.wall === w.id && fx.side === sideName) cut(fx.offset - fx.width / 2, fx.offset + fx.width / 2);
+          // stop short of corners by one thickness so crossing boards never overlap
+          const e0 = Ji.ends[0].kind !== 'free' ? tB : 0, e1 = Ji.ends[1].kind !== 'free' ? tB : 0;   // both faces run a→b
+          ivs = ivs.map(([a, b]) => [Math.abs(a - span[0]) < 1e-6 ? a + e0 : a, Math.abs(b - span[1]) < 1e-6 ? b - e1 : b]).filter(([a, b]) => b - a > 0.05);
+          for (const [a, b] of ivs) {
+            const p0 = add(add(w.a, mul(f.u, a)), mul(nrm, f.h)), p1 = add(add(w.a, mul(f.u, b)), mul(nrm, f.h));
+            const q0 = add(p0, mul(nrm, tB)), q1 = add(p1, mul(nrm, tB));
+            bbM.quad(X(q0, 0), X(q1, 0), X(q1, hB), X(q0, hB), [nrm[0], 0, nrm[1]]);
+            bbM.quad(X(p0, hB), X(p1, hB), X(q1, hB), X(q0, hB), [0, 1, 0]);
+            bbM.quad(X(p0, 0), X(q0, 0), X(q0, hB), X(p0, hB), [-f.u[0], 0, -f.u[1]]);
+            bbM.quad(X(p1, 0), X(q1, 0), X(q1, hB), X(p1, hB), [f.u[0], 0, f.u[1]]);
+            baseboardFeet += b - a; baseboardRuns.push({ wall: w.id, side: sideName, s0: a, s1: b });
+          }
+        }
+      });
+    }
     // solids (fireplace mass, chases): prisms
     for (const sd of plan.solids || []) {
       const Hs = sd.height || plan.defaults.wallHeight, p = sd.polygon;
@@ -673,9 +719,9 @@
     }
     let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
     for (const w of plan.walls) for (const p of [w.a, w.b]) { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }
-    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out(), tile: tileM.out() };
+    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out(), tile: tileM.out(), baseboards: bbM.out() };
     return {
-      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, floorTakeoff: floorTakeoff(plan), roomFloorArea, roomCeilingArea, colliders,
+      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, floorTakeoff: floorTakeoff(plan), baseboardFeet, baseboardRuns, roomFloorArea, roomCeilingArea, colliders,
       warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H),
       stats: { walls: wallInfo.length, openings: openInfo.length, fixtures: fixtureInfo.length,
                triangles: Object.values(meshes).reduce((s, m) => s + m.indices.length / 3, 0) },

@@ -32,7 +32,9 @@ rooms[]     { id, num, name, polygon:[[x,y]...], keyArea, ceiling }
 paints      { SW7508: { name, brand, code, hex, lrv }, ... }
 floorings   { TESORO-TRUNK-NATURAL: { brand, name, sku, width, length, piecesPerBox, sqftPerBox, hex } }
 finishes    { interiorWalls: paintId, rules: [{ room, wall?, paint }],
+              baseboard: { height, thickness, color, exceptRooms },
               floor: { material, lengthAxis, origin, stagger, exceptRooms } }
+openings[].glass   true for glass doors (drawn as a framed glass leaf)
 solids[]    { id, polygon, height }     fireplace mass and a chase: full-height blocks
 defaults    { wallHeight, eyeHeight, ... }
 assumptions[]  every place the extractor had to guess
@@ -72,6 +74,16 @@ corner, assumed) and the course offset (`stagger`, ⅓ of a plank, assumed). The
 draw the planks from those values. In 2D, turn on **Floor tile** to see the layout. The 3D
 **Finishes** panel gives the area (stud to stud, so slightly generous) and a plank and box
 count with 10% waste. The plank colour is a stand-in.
+
+## Baseboards and glass doors
+
+**Baseboards** are 6″ white, on every wall face in the finished rooms (Stairs and Garage
+left out, as with the tile). They stop at any opening that reaches the floor and behind the
+vanities, and continue under windows. The ½″ thickness is assumed. The Finishes panel gives
+the run in linear feet. **Glass doors** are marked `"glass": true` on the opening:
+O012 (Back Left Bedroom ↔ Closet 1, room 2), O020 (Left Hallway ↔ Kitchen), and O010 (Back
+Left Bedroom Bath ↔ outside). They are drawn as a narrow frame around a glass pane. Tick
+**Glass door** in Edit dimensions to change one.
 
 ## Changing a measurement
 

@@ -56,6 +56,8 @@ FLOORINGS = {
                                  thicknessMm=9.5, piecesPerBox=5, sqftPerBox=14.85, hex='#B39272',
                                  hexNote='approximate stand-in colour'),
 }
+# Owner: glass doors, named by the rooms each connects ('outside' for exterior; None = any).
+GLASS_DOORS = [('R02', None), ('R11', 'R12'), ('R03', 'outside')]
 FINISHES = dict(
     note='Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then '
          'overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). '
@@ -66,6 +68,9 @@ FINISHES = dict(
         dict(room='R13', paint='SW6209', note='Left Hall Bathroom'),
         dict(room='R06', wall='north', paint='SW6209', note='Dining Room north wall'),
     ],
+    baseboard=dict(height=0.5, thickness=0.0417, color='#FFFFFF', name='White baseboard', exceptRooms=['R16', 'R18'],
+                   note='6" white baseboard on every wall face in the finished rooms, stopping at openings that reach '
+                        'the floor and at vanities. 1/2" thickness assumed; stairs and garage left out (assumed).'),
     floor=dict(material='TESORO-TRUNK-NATURAL', lengthAxis='north-south', origin=[0, 0], stagger=1/3,
                exceptRooms=['R16', 'R18'],
                note='Plank long edges run north-south. Layout starts at the NW exterior corner with 1/3 '
@@ -716,6 +721,21 @@ def main(final_pdf, measured_pdf):
         notes.append(f'Bathroom vanities: {len(fixtures)} found. Depth 21" per owner (drawings show about 22"); '
                      f'height not measured, assumed {VANITY_HEIGHT*12:.0f}".')
 
+    # ---- owner's glass doors ----------------------------------------------------------
+    wall_ft = {w['id']: w for w in out_walls}
+    room_polys = [(r['id'], Polygon(r['polygon'])) for r in rooms]
+    def room_of(q):
+        return next((rid for rid, pg in room_polys if pg.contains(Point(q))), 'outside')
+    for d in out_open:
+        if d['kind'] != 'door':
+            continue
+        w = wall_ft[d['wall']]; dx, dy = w['b'][0]-w['a'][0], w['b'][1]-w['a'][1]; L = math.hypot(dx, dy)
+        u = (dx/L, dy/L); n = (-u[1], u[0]); c = (w['a'][0]+u[0]*d['offset'], w['a'][1]+u[1]*d['offset'])
+        k = w['thickness']/2+0.6
+        sides = {room_of((c[0]+n[0]*k, c[1]+n[1]*k)), room_of((c[0]-n[0]*k, c[1]-n[1]*k))}
+        for r1, r2 in GLASS_DOORS:
+            if r1 in sides and (r2 is None or (r2 in sides and r2 != r1)):
+                d['glass'] = True; d['source'] += '; glass door per owner'
     data = dict(
         schema='wayward-palms-plan/1',
         units='ft',

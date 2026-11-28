@@ -71,6 +71,17 @@ const PLAN = {
     "note": "Dining Room north wall"
    }
   ],
+  "baseboard": {
+   "height": 0.5,
+   "thickness": 0.0417,
+   "color": "#FFFFFF",
+   "name": "White baseboard",
+   "exceptRooms": [
+    "R16",
+    "R18"
+   ],
+   "note": "6\" white baseboard on every wall face in the finished rooms, stopping at openings that reach the floor and at vanities. 1/2\" thickness assumed; stairs and garage left out (assumed)."
+  },
   "floor": {
    "material": "TESORO-TRUNK-NATURAL",
    "lengthAxis": "north-south",
@@ -693,7 +704,8 @@ const PLAN = {
    "leaves": 1,
    "hinge": "end",
    "swing": "right",
-   "source": "tag \"2'-8 3/16\" × 8'-0\"\""
+   "source": "tag \"2'-8 3/16\" × 8'-0\"\"; glass door per owner",
+   "glass": true
   },
   {
    "id": "O011",
@@ -717,7 +729,8 @@ const PLAN = {
    "leaves": 1,
    "hinge": "start",
    "swing": "right",
-   "source": "tag \"2'-9 7/16\" × 6'-5 1/4\"\""
+   "source": "tag \"2'-9 7/16\" × 6'-5 1/4\"\"; glass door per owner",
+   "glass": true
   },
   {
    "id": "O013",
@@ -823,7 +836,8 @@ const PLAN = {
    "leaves": 1,
    "hinge": "end",
    "swing": "right",
-   "source": "tag \"3'-2 1/4\"\""
+   "source": "tag \"3'-2 1/4\"\"; glass door per owner",
+   "glass": true
   },
   {
    "id": "O021",

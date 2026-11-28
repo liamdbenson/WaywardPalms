@@ -120,6 +120,7 @@
     mats.door = new T.MeshLambertMaterial({ color: 0xa98461 });
     mats.fixture = new T.MeshLambertMaterial({ color: 0xbfb6a8 });
     mats.tile = new T.MeshLambertMaterial({ color: 0xffffff });
+    mats.baseboard = new T.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     mats.furn = {};
     for (const [k, c] of Object.entries(FURN_COLORS)) {
       mats.furn[k] = new T.MeshLambertMaterial({ color: c });
@@ -182,6 +183,7 @@
     meshes.doors = add(out.meshes.doors, mats.door, 'doors');
     meshes.glass = add(out.meshes.glass, mats.glass, 'glass'); meshes.glass.renderOrder = 2;
     meshes.fixtures = add(out.meshes.fixtures, mats.fixture, 'fixtures');
+    meshes.baseboards = add(out.meshes.baseboards, mats.baseboard, 'baseboards');
     if (out.meshes.tile.indices.length) { mats.tile.map = plankTexture(); mats.tile.needsUpdate = true; meshes.tile = add(out.meshes.tile, mats.tile, 'tile'); }
     const b = out.bounds, span = Math.max(b[2] - b[0], b[3] - b[1]) * 3;
     ground.scale.set(span, span, 1); ground.position.x = (b[0] + b[2]) / 2; ground.position.z = (b[1] + b[3]) / 2;
@@ -287,7 +289,7 @@
     const wallsMode = over ? prefs.walls : 'full';
     const clip = wallsMode === 'cut' ? [clipPlane] : [];
     clipPlane.constant = prefs.cut;
-    for (const k of ['wall', 'door', 'glass']) { mats[k].clippingPlanes = clip; mats[k].needsUpdate = true; }
+    for (const k of ['wall', 'door', 'glass', 'baseboard']) { mats[k].clippingPlanes = clip; mats[k].needsUpdate = true; }
     mats.wall.transparent = wallsMode === 'fade'; mats.wall.opacity = wallsMode === 'fade' ? 0.28 : 1; mats.wall.depthWrite = wallsMode !== 'fade';
     if (meshes.ceilings) meshes.ceilings.visible = over ? prefs.ceiling : true;
     $('v3-look').hidden = !over; $('v3-over-tools').style.display = over ? '' : 'none';
@@ -604,8 +606,18 @@
         <div><b>${esc(p.name)}</b> · ${esc(p.brand)} ${esc(p.code)}
           <small>${esc(where(id))}</small>
           <small>About ${Math.round(area[id] || 0).toLocaleString()} sq ft of wall face, openings excluded (one coat)</small></div></div>`).join('') +
-      floorHtml() +
+      floorHtml() + trimHtml() +
       `<p class="empty" style="font-size:11px;margin:0">Screen colours are approximate; check a physical sample. Ceilings, trim, doors and the exterior are not specified. Change finishes in plan-data.js (paints, floorings, finishes) or with Edit dimensions → Edit as JSON.</p>`;
+  }
+  function trimHtml() {
+    const bb = plan.finishes && plan.finishes.baseboard, glass = plan.openings.filter(o => o.glass);
+    let h = '';
+    if (bb) h += `<div class="v3-paint-row"><span class="v3-chip" style="background:${esc(bb.color || '#fff')}"></span>
+      <div><b>${esc(bb.name || 'Baseboard')}</b> · ${Core.formatFtIn(bb.height)} tall
+        <small>About ${Math.round(built ? built.baseboardFeet : 0)} linear ft, stopping at doorways and vanities</small></div></div>`;
+    if (glass.length) h += `<div class="v3-paint-row"><span class="v3-chip" style="background:#9cc6e4"></span>
+      <div><b>Glass doors</b><small>${glass.map(o => esc(o.id) + ' (' + Core.formatFtIn(o.width) + ')').join(' · ')}</small></div></div>`;
+    return h;
   }
   function floorHtml() {
     const fl = plan.finishes && plan.finishes.floor, m = fl && plan.floorings && plan.floorings[fl.material], t = built && built.floorTakeoff;
@@ -638,11 +650,11 @@
         <label>End east<input id="ed-bx" value="${fmt(w.b[0])}"></label><label>End south<input id="ed-by" value="${fmt(w.b[1])}"></label>
         <label>Thickness<input id="ed-t" value="${fmt(w.thickness)}"></label><label>Height${w.height == null ? ` (auto ${fmt(H)})` : ''}<input id="ed-h" value="${w.height == null ? '' : fmt(w.height)}" placeholder="auto"></label>
       </div>
-      ${ops.map(o => `<div class="op"><span class="op-h">${o.id} · ${o.kind}${o.style ? ' (' + o.style + ')' : ''}${o.swing ? ' · swings ' + o.swing + ', hinge ' + o.hinge : ''}</span>
+      ${ops.map(o => `<div class="op"><span class="op-h">${o.id} · ${o.glass ? 'glass ' : ''}${o.kind}${o.style ? ' (' + o.style + ')' : ''}${o.swing ? ' · swings ' + o.swing + ', hinge ' + o.hinge : ''}</span>
         <div class="grid2">
           <label>Offset to center<input data-op="${o.id}" data-k="offset" value="${fmt(o.offset)}"></label><label>Width<input data-op="${o.id}" data-k="width" value="${fmt(o.width)}"></label>
           <label>Height<input data-op="${o.id}" data-k="height" value="${o.height == null ? '' : fmt(o.height)}" placeholder="full"></label><label>Sill<input data-op="${o.id}" data-k="sill" value="${fmt(o.sill || 0)}"></label>
-        </div></div>`).join('')}
+        </div>${o.kind === 'door' && o.style === 'swing' ? `<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" data-glass="${o.id}" ${o.glass ? 'checked' : ''} style="width:auto"> Glass door</label>` : ''}</div>`).join('')}
       ${fxs.map(x => `<div class="op"><span class="op-h">${x.id} · ${x.kind} (${x.side} face${x.sinks ? ', ' + x.sinks + ' sink' + (x.sinks > 1 ? 's' : '') : ''})</span>
         <div class="grid2">
           <label>Offset to center<input data-fx="${x.id}" data-k="offset" value="${fmt(x.offset)}"></label><label>Width<input data-fx="${x.id}" data-k="width" value="${fmt(x.width)}"></label>
@@ -670,6 +682,10 @@
           if (k === 'height' && !raw) { o.height = null; return; }
           const v = Core.parseLength(raw); if (!isFinite(v)) throw new Error(`${o.id} ${k}: "${raw}" is not a length`);
           o[k] = v;
+        });
+        body.querySelectorAll('[data-glass]').forEach(inp => {
+          const o = next.openings.find(x => x.id === inp.dataset.glass);
+          if (inp.checked) o.glass = true; else delete o.glass;
         });
         body.querySelectorAll('[data-fx]').forEach(inp => {
           const x = next.fixtures.find(f => f.id === inp.dataset.fx), k = inp.dataset.k, raw = inp.value.trim();

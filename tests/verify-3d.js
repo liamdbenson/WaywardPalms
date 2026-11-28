@@ -61,7 +61,7 @@ test('every opening is cut through its wall: jambs at offset ± width/2, with he
   }
 });
 test('static geometry is merged into a handful of meshes', () => {
-  assert.strictEqual(Object.keys(S.meshes).length, 7);
+  assert.strictEqual(Object.keys(S.meshes).length, 8);
   for (const [k, m] of Object.entries(S.meshes)) {
     assert.strictEqual(m.positions.length, m.normals.length, k);
     for (const i of m.indices) assert.ok(i < m.positions.length / 3, k + ' index in range');
@@ -131,6 +131,33 @@ test('floor tile: Tesoro Trunk Natural 9" x 48", long edges north-south, in ever
   const t = S.floorTakeoff, tiledArea = PLAN.rooms.filter(r => Core.floorFor(PLAN, r.id)).reduce((s, r) => s + Math.abs(Core.polygonArea(r.polygon)), 0);
   near(t.area, tiledArea, 1e-6, 'takeoff area'); assert.strictEqual(t.boxes, Math.ceil(t.area * 1.1 / m.sqftPerBox));
   assert.ok(S.meshes.tile.uvs.length / 2 === S.meshes.tile.positions.length / 3, 'every tiled vertex has a UV');
+});
+test('glass doors: room 2, room 11 to 12, and room 3 to outside', () => {
+  const room = q => { const r = PLAN.rooms.find(r => Core.pointInPolygon(q, r.polygon)); return r ? r.num : 'out'; };
+  const sides = o => { const w = PLAN.walls.find(x => x.id === o.wall), f = Core.frame(w), c = [w.a[0] + f.u[0] * o.offset, w.a[1] + f.u[1] * o.offset], k = f.h + 0.6;
+    return [room([c[0] + f.n[0] * k, c[1] + f.n[1] * k]), room([c[0] - f.n[0] * k, c[1] - f.n[1] * k])].sort().join('-'); };
+  const glass = PLAN.openings.filter(o => o.glass).map(sides).sort();
+  assert.deepStrictEqual(glass, ['1-2', '11-12', '3-out'].sort());
+  assert.ok(S.meshes.glass.indices.length > 0);
+});
+test('6" white baseboards: in finished rooms, not across doorways or behind vanities', () => {
+  const bb = PLAN.finishes.baseboard;
+  near(bb.height * 12, 6, 1e-9, 'height'); assert.strictEqual(bb.color.toUpperCase(), '#FFFFFF');
+  assert.ok(S.baseboardFeet > 300, 'linear feet');
+  const pos = S.meshes.baseboards.positions;
+  let maxY = 0; for (let i = 1; i < pos.length; i += 3) maxY = Math.max(maxY, pos[i]);
+  near(maxY, 0.5, 1e-6, 'top of baseboard');
+  // no baseboard run along a wall crosses a walk-through opening or sits behind a vanity
+  for (const o of PLAN.openings.filter(o => (o.sill || 0) < bb.height)) for (const r of S.baseboardRuns.filter(r => r.wall === o.wall))
+    assert.ok(Math.min(r.s1, o.offset + o.width / 2) - Math.max(r.s0, o.offset - o.width / 2) <= 1e-6, `baseboard across ${o.id}`);
+  for (const fx of PLAN.fixtures) for (const r of S.baseboardRuns.filter(r => r.wall === fx.wall && r.side === fx.side))
+    assert.ok(Math.min(r.s1, fx.offset + fx.width / 2) - Math.max(r.s0, fx.offset - fx.width / 2) <= 1e-6, `baseboard behind ${fx.id}`);
+  // and it does run under windows whose sill is above it
+  const win = PLAN.openings.find(o => o.kind === 'window' && o.sill > 1);
+  assert.ok(S.baseboardRuns.some(r => r.wall === win.wall && r.s0 < win.offset && r.s1 > win.offset), 'continues under ' + win.id);
+  // none in the garage
+  const g = PLAN.rooms.find(r => r.name === 'Garage');
+  for (let i = 0; i < pos.length; i += 3) assert.ok(!Core.pointInPolygon([pos[i], pos[i + 2]], g.polygon) || false, 'baseboard in garage');
 });
 test('rejects a paint rule that names an unknown paint or room', () => {
   const p = clone(PLAN); p.finishes.rules.push({ room: 'R99', paint: 'SW0000' });
