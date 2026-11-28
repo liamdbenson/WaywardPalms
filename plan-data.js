@@ -19,6 +19,44 @@ const PLAN = {
   "wallThicknessInterior": 0.3233,
   "wallThicknessExterior": 0.3483
  },
+ "paints": {
+  "SW7508": {
+   "name": "Tavern Taupe",
+   "brand": "Sherwin-Williams",
+   "code": "SW 7508",
+   "hex": "#9C8A79",
+   "lrv": 27
+  },
+  "SW6209": {
+   "name": "Ripe Olive",
+   "brand": "Sherwin-Williams",
+   "code": "SW 6209",
+   "hex": "#44483D",
+   "lrv": 6
+  }
+ },
+ "finishes": {
+  "note": "Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). Later rules win. Exterior faces, ceilings, trim and doors are not specified.",
+  "interiorWalls": "SW7508",
+  "rules": [
+   {
+    "room": "R11",
+    "paint": "SW6209",
+    "note": "Left Hallway"
+   },
+   {
+    "room": "R13",
+    "paint": "SW6209",
+    "note": "Left Hall Bathroom"
+   },
+   {
+    "room": "R06",
+    "wall": "north",
+    "paint": "SW6209",
+    "note": "Dining Room north wall"
+   }
+  ]
+ },
  "walls": [
   {
    "id": "W001",

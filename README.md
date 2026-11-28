@@ -29,6 +29,8 @@ walls[]     { id, a:[x,y], b:[x,y], thickness, exterior, height? }   centre line
 openings[]  { id, wall, kind, offset, width, height, sill, style?, leaves?, hinge?, swing?, source }
 fixtures[]  { id, kind:"vanity", wall, side, offset, width, depth, height, sinks, source }
 rooms[]     { id, num, name, polygon:[[x,y]...], keyArea, ceiling }
+paints      { SW7508: { name, brand, code, hex, lrv }, ... }
+finishes    { interiorWalls: paintId, rules: [{ room, wall?, paint }] }
 solids[]    { id, polygon, height }     fireplace mass and a chase: full-height blocks
 defaults    { wallHeight, eyeHeight, ... }
 assumptions[]  every place the extractor had to guess
@@ -46,6 +48,18 @@ assumptions[]  every place the extractor had to guess
   walking, and are drawn in 2D from this data rather than from the PDF.
 * `height` and `sill` are in feet. A wall without `height` takes the tallest ceiling of the
   rooms beside it (10′ in most rooms, 13′ in the Office, 15′ in the Foyer).
+
+## Paint
+
+Every interior wall face is **Tavern Taupe** (Sherwin-Williams SW 7508). **Ripe Olive** (SW 6209)
+covers every wall in the Left Hallway (room 11) and the Left Hall Bathroom (room 13), plus the
+north wall of the Dining Room (room 6). Paint belongs to a wall *face*, so one wall can be
+olive on the hallway side and taupe on the bedroom side. `finishes.rules` apply in order: a
+rule names a room, and optionally the compass side of that room (`"wall": "north"`), and
+the last matching rule wins. The 3D walls are coloured from these rules. In 2D, turn on
+**Paint** to band each wall face in its colour. The 3D **Paint** panel lists each colour
+with an approximate wall area (one coat, openings excluded). Screen colours use the published
+hex values and are approximate. Ceilings, trim, doors and the exterior are not specified.
 
 ## Changing a measurement
 

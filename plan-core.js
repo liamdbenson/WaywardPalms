@@ -220,6 +220,69 @@
     return [p0, p1, add(p1, mul(nrm, fx.depth)), add(p0, mul(nrm, fx.depth))];
   }
 
+  // ---------------------------------------------------------------- paint
+  // A rule's `wall` names the side of the room that wall bounds; its face points the other way.
+  const FACE_INTO_ROOM = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] };
+  const EXTERIOR_RGB = [0.83, 0.81, 0.77];
+  const UNPAINTED_RGB = [0.93, 0.91, 0.88];
+  function hexRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return null;
+    const n = parseInt(m[1], 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+  }
+  function roomAt(plan, q) { for (const r of plan.rooms) if (pointInPolygon(q, r.polygon)) return r.id; return null; }
+  /** Paint id for a wall face in `roomId` whose normal (pointing into the room) is `nrm`. */
+  function paintFor(plan, roomId, nrm) {
+    const fin = plan.finishes; if (!fin || !roomId) return null;
+    let p = fin.interiorWalls || null;
+    for (const r of fin.rules || []) {
+      if (r.room !== roomId) continue;
+      if (r.wall && !(FACE_INTO_ROOM[r.wall] && dot(FACE_INTO_ROOM[r.wall], nrm) > Math.SQRT1_2)) continue;
+      p = r.paint;
+    }
+    return p;
+  }
+  function paintRgb(plan, id, roomId) {
+    if (!roomId) return EXTERIOR_RGB;
+    const p = id && plan.paints && plan.paints[id];
+    return (p && hexRgb(p.hex)) || UNPAINTED_RGB;
+  }
+  /**
+   * Split one face of a wall (side +1 = +n face, −1 = −n face) between s0 and s1 into runs
+   * that face the same room, each with its paint. Room changes are located to ~1/16".
+   */
+  function faceRuns(plan, w, side, s0, s1) {
+    const f = frame(w), nrm = mul(f.n, side);
+    const probe = s => roomAt(plan, add(add(w.a, mul(f.u, s)), mul(nrm, f.h + 0.3)));
+    const runs = [];
+    const step = 0.25, n = Math.max(1, Math.ceil((s1 - s0) / step));
+    let curS = s0, curR = probe(Math.min(s1, s0 + 0.05));
+    for (let k = 1; k <= n; k++) {
+      const s = k === n ? Math.max(s0, s1 - 0.05) : s0 + (s1 - s0) * k / n;
+      const r = probe(s);
+      if (r === curR) continue;
+      let lo = s0 + (s1 - s0) * (k - 1) / n, hi = s;          // bisect the change
+      for (let it = 0; it < 8; it++) { const m = (lo + hi) / 2; if (probe(m) === curR) lo = m; else hi = m; }
+      runs.push({ s0: curS, s1: hi, room: curR }); curS = hi; curR = r;
+    }
+    runs.push({ s0: curS, s1, room: curR });
+    return runs.filter(r => r.s1 - r.s0 > 1e-4).map(r => ({ ...r, paint: paintFor(plan, r.room, nrm) }));
+  }
+  /** Every painted wall-face run in plan coordinates, for the 2D overlay and paint take-offs. */
+  function paintLayout(plan) {
+    const J = analyzeJoins(plan.walls), out = [];
+    plan.walls.forEach((w, i) => {
+      const f = J[i].frame;
+      for (const side of [1, -1]) {
+        const sp = side > 0 ? J[i].sP : J[i].sM, nrm = mul(f.n, side);
+        for (const r of faceRuns(plan, w, side, sp[0], sp[1])) {
+          const at = s => add(add(w.a, mul(f.u, s)), mul(nrm, f.h));
+          out.push({ wall: w.id, side: side > 0 ? 'right' : 'left', s0: r.s0, s1: r.s1, p0: at(r.s0), p1: at(r.s1), normal: nrm, room: r.room, paint: r.paint });
+        }
+      }
+    });
+    return out;
+  }
+
   // ---------------------------------------------------------------- derived values
   function wallHeights(plan) {
     const def = plan.defaults.wallHeight;
@@ -307,6 +370,17 @@
       for (const o of plan.openings) if (o.wall === fx.wall && Math.min(s1, o.offset + o.width / 2) - Math.max(s0, o.offset - o.width / 2) > OPEN_TOL && (o.sill || 0) < fx.height)
         warnings.push(`Fixture ${fx.id} sits in front of opening ${o.id}`);
     });
+    if (plan.finishes) {
+      const paints = plan.paints || {}, rooms = new Set(plan.rooms.map(r => r.id));
+      const chk = (id, where) => { if (id && !paints[id]) errors.push(`${where}: paint ${id} is not in plan.paints`); };
+      chk(plan.finishes.interiorWalls, 'finishes.interiorWalls');
+      (plan.finishes.rules || []).forEach((r, k) => {
+        chk(r.paint, `finishes.rules[${k}]`);
+        if (!rooms.has(r.room)) errors.push(`finishes.rules[${k}]: room ${r.room} does not exist`);
+        if (r.wall && !FACE_INTO_ROOM[r.wall]) errors.push(`finishes.rules[${k}]: wall must be north, south, east or west`);
+      });
+      for (const [id, p] of Object.entries(paints)) if (!hexRgb(p.hex)) errors.push(`Paint ${id}: hex "${p.hex}" is not #RRGGBB`);
+    }
     // crossing walls (would overlap in 3D)
     for (let i = 0; i < plan.walls.length; i++) for (let j = i + 1; j < plan.walls.length; j++) {
       const a = plan.walls[i], b = plan.walls[j];
@@ -350,8 +424,9 @@
     for (const p of pts) { this.pos.push(p[0], p[1], p[2]); this.nrm.push(n[0], n[1], n[2]); }
     return base;
   };
-  MeshBuf.prototype.quad = function (a, b, c, d, n) {
+  MeshBuf.prototype.quad = function (a, b, c, d, n, color) {
     const base = this.poly3([a, b, c, d], n);
+    if (this.col) { const k = color || this.base; for (let i = 0; i < 4; i++) this.col.push(k[0], k[1], k[2]); }
     // orient so the winding matches n
     const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
@@ -363,7 +438,7 @@
     const base = this.pos.length / 3;
     for (const p of poly2) {
       this.pos.push(p[0], y, p[1]); this.nrm.push(0, up ? 1 : -1, 0);
-      if (this.col) this.col.push(color[0], color[1], color[2]);
+      if (this.col) { const k = color || this.base; this.col.push(k[0], k[1], k[2]); }
     }
     let area = 0;
     for (const [i, j, k] of tris) {
@@ -412,6 +487,10 @@
     const J = analyzeJoins(plan.walls), H = wallHeights(plan);
     const wallsM = new MeshBuf(), glassM = new MeshBuf(), doorsM = new MeshBuf(), floorsM = new MeshBuf(), ceilM = new MeshBuf(), fixM = new MeshBuf();
     floorsM.col = [];
+    // Walls carry per-vertex paint colour. Tops, reveals and end caps take the house colour.
+    const houseRgb = paintRgb(plan, plan.finishes && plan.finishes.interiorWalls, 'interior');
+    wallsM.col = []; wallsM.base = houseRgb;
+    const paintArea = {};
     const openingsBy = new Map();
     plan.openings.forEach(o => { if (!openingsBy.has(o.wall)) openingsBy.set(o.wall, []); openingsBy.get(o.wall).push(o); });
     const wallInfo = [], openInfo = [], colliders = [];
@@ -428,7 +507,17 @@
         const s0 = side > 0 ? Ji.sP[0] : Ji.sM[0], s1 = side > 0 ? Ji.sP[1] : Ji.sM[1];
         const nrm = [f.n[0] * side, 0, f.n[1] * side];
         let cur = s0;
-        const solid = (a, b, z0, z1) => { if (b - a > 1e-4 && z1 - z0 > 1e-4) wallsM.quad(X(at(a, side), z0), X(at(b, side), z0), X(at(b, side), z1), X(at(a, side), z1), nrm); };
+        const runs = faceRuns(plan, w, side, s0, s1);
+        const solid = (a, b, z0, z1) => {
+          if (!(b - a > 1e-4 && z1 - z0 > 1e-4)) return;
+          for (const r of runs) {                      // split the quad where the room (and paint) changes
+            const p = Math.max(a, r.s0), q = Math.min(b, r.s1);
+            if (q - p <= 1e-4) continue;
+            wallsM.quad(X(at(p, side), z0), X(at(q, side), z0), X(at(q, side), z1), X(at(p, side), z1), nrm, paintRgb(plan, r.paint, r.room));
+            const key = r.room ? (r.paint || 'unspecified') : 'exterior';
+            paintArea[key] = (paintArea[key] || 0) + (q - p) * (z1 - z0);
+          }
+        };
         for (const sp of spans) {
           solid(cur, sp.s0, 0, Hi);
           solid(sp.s0, sp.s1, 0, sp.z0);
@@ -507,7 +596,9 @@
         const a = p[k], b = p[(k + 1) % p.length], ed = sub(b, a);
         let nn = [ed[1], -ed[0]]; const L = Math.hypot(nn[0], nn[1]) || 1; nn = [nn[0] / L, nn[1] / L];
         const mid = mul(add(a, b), 0.5); if (pointInPolygon(add(mid, mul(nn, 0.01)), p)) nn = mul(nn, -1);
-        wallsM.quad(X(a, 0), X(b, 0), X(b, Hs), X(a, Hs), [nn[0], 0, nn[1]]);
+        const room = roomAt(plan, add(mid, mul(nn, 0.3))), paint = paintFor(plan, room, nn);
+        wallsM.quad(X(a, 0), X(b, 0), X(b, Hs), X(a, Hs), [nn[0], 0, nn[1]], paintRgb(plan, paint, room));
+        if (room) paintArea[paint || 'unspecified'] = (paintArea[paint || 'unspecified'] || 0) + dist(a, b) * Hs;
       }
       colliders.push({ poly: p, kind: 'solid', id: sd.id });
     }
@@ -545,7 +636,7 @@
     for (const w of plan.walls) for (const p of [w.a, w.b]) { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }
     const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out() };
     return {
-      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, roomFloorArea, roomCeilingArea, colliders,
+      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, roomFloorArea, roomCeilingArea, colliders,
       warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H),
       stats: { walls: wallInfo.length, openings: openInfo.length, fixtures: fixtureInfo.length,
                triangles: Object.values(meshes).reduce((s, m) => s + m.indices.length / 3, 0) },
@@ -631,7 +722,7 @@
 
   return {
     UNIT, formatFtIn, parseLength, polygonArea, pointInPolygon, polygonsOverlap, triangulate,
-    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, openingSpan, isPassable,
+    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, paintFor, paintLayout, faceRuns, hexRgb, openingSpan, isPassable,
     validate, buildScene, furnitureRect, furnitureColliders, moveCircle, circleHits, nearestWallFace,
   };
 });

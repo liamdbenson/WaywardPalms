@@ -51,7 +51,10 @@
   .v3-cross { position:absolute; left:50%; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; pointer-events:none; }
   .v3-cross::before, .v3-cross::after { content:""; position:absolute; background:color-mix(in srgb, var(--ink) 65%, transparent); }
   .v3-cross::before { left:6px; top:0; width:2px; height:14px; } .v3-cross::after { top:6px; left:0; height:2px; width:14px; }
-  .v3-only-over, .v3-only-fp { display:contents; }`;
+  .v3-only-over, .v3-only-fp { display:contents; }
+  .v3-paint-row { display:grid; grid-template-columns:28px 1fr; gap:8px; align-items:start; }
+  .v3-chip { width:28px; height:28px; border-radius:6px; border:1px solid var(--rule); }
+  .v3-paint-row b { font-weight:600; } .v3-paint-row small { color:var(--muted); display:block; line-height:1.4; }`;
   document.head.appendChild(css);
 
   host.innerHTML = `
@@ -74,6 +77,10 @@
       <div class="v3-group" id="v3-fp-tools" hidden role="group" aria-label="Walk settings">
         <label class="lbl" for="v3-eye">Eye height</label><input type="number" id="v3-eye" step="1" min="36" max="84"><span class="lbl">in</span>
       </div>
+      <details class="v3-edit" id="v3-paint">
+        <summary>Paint</summary>
+        <div class="body" id="v3-paint-body"></div>
+      </details>
       <details class="v3-edit" id="v3-edit">
         <summary>Edit dimensions</summary>
         <div class="body" id="v3-edit-body"></div>
@@ -106,7 +113,7 @@
     const sun = new T.DirectionalLight(0xffffff, 0.55); sun.position.set(-30, 80, -20); scene.add(sun);
     const fill = new T.DirectionalLight(0xffffff, 0.2); fill.position.set(40, 30, 60); scene.add(fill);
     clipPlane = new T.Plane(new T.Vector3(0, -1, 0), prefs.cut);
-    mats.wall = new T.MeshLambertMaterial({ color: 0xefebe4, side: T.DoubleSide });
+    mats.wall = new T.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: T.DoubleSide });   // paint per face
     mats.floor = new T.MeshLambertMaterial({ vertexColors: true });
     mats.ceil = new T.MeshLambertMaterial({ color: 0xf7f5f0, side: T.FrontSide });
     mats.glass = new T.MeshPhongMaterial({ color: 0x9cc6e4, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false, shininess: 80 });
@@ -177,6 +184,7 @@
     ground.scale.set(span, span, 1); ground.position.x = (b[0] + b[2]) / 2; ground.position.z = (b[1] + b[3]) / 2;
     applyLook();
     syncFurniture();
+    renderPaint();
     dirty = true;
     return { errors: [], warnings: out.warnings };
   }
@@ -534,6 +542,25 @@
       if (v >= 36 && v <= 84) { prefs.eye = v / 12; savePrefs(); dirty = true; updateHud(); } else e.target.value = Math.round(eyeH() * 12);
     };
     $('v3-edit').addEventListener('toggle', () => { if ($('v3-edit').open) renderEditor(); });
+  }
+
+  // ------------------------------------------------------------------ paint legend
+  function renderPaint() {
+    const body = $('v3-paint-body'); if (!body) return;
+    const paints = plan.paints || {}, fin = plan.finishes || {}, roomName = id => (plan.rooms.find(r => r.id === id) || {}).name || id;
+    const where = id => {
+      const parts = [];
+      if (fin.interiorWalls === id) parts.push('All interior walls');
+      for (const r of fin.rules || []) if (r.paint === id) parts.push(r.wall ? `${roomName(r.room)}, ${r.wall} wall` : `${roomName(r.room)}, all walls`);
+      return parts.join(' · ') || 'Not used';
+    };
+    const area = built ? built.paintArea : {};
+    body.innerHTML = Object.entries(paints).map(([id, p]) => `
+      <div class="v3-paint-row"><span class="v3-chip" style="background:${esc(p.hex)}"></span>
+        <div><b>${esc(p.name)}</b> · ${esc(p.brand)} ${esc(p.code)}
+          <small>${esc(where(id))}</small>
+          <small>About ${Math.round(area[id] || 0).toLocaleString()} sq ft of wall face, openings excluded (one coat)</small></div></div>`).join('') +
+      `<p class="empty" style="font-size:11px;margin:0">Screen colours are approximate; check a physical sample. Ceilings, trim, doors and the exterior are not specified. Change paints in plan-data.js (paints, finishes) or with Edit dimensions → Edit as JSON.</p>`;
   }
 
   // ------------------------------------------------------------------ edit dimensions

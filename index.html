@@ -181,6 +181,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
       <label class="toggle"><input type="checkbox" id="tg-rooms" checked> Room names</label>
       <label class="toggle"><input type="checkbox" id="tg-labels" checked> Furniture labels</label>
       <label class="toggle"><input type="checkbox" id="tg-snap" checked> Snap</label>
+      <label class="toggle" title="Colour each wall face with its paint"><input type="checkbox" id="tg-paint"> Paint</label>
       <label class="toggle" title="Outline the wall and opening data the 3D view is built from"><input type="checkbox" id="tg-model"> Wall model</label>
       </span>
       <span class="chip" id="plan-edited" hidden title="Measurements were edited in the 3D view's Edit dimensions panel">Plan edited</span>
@@ -875,6 +876,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 <path d="M 456.88 799.36 C 456.88 811.38 447.14 821.12 435.12 821.12" style="fill:none;stroke:var(--line);stroke-width:0.338" transform="matrix(1,0,0,-1,0,1224)"/>
 <!--/DRAWING:PLAN-->
         </g>
+        <g id="paint" pointer-events="none"></g>
         <g id="fixtures" pointer-events="none"></g>
         <g id="model" pointer-events="none"></g>
         <g id="furniture"></g>
@@ -966,7 +968,7 @@ const sampleItems = () => SAMPLE.map(a => mk(...a));
 let items = [];
 let selId = null;
 let hist = [], fut = [];
-const prefs = { grid: true, rooms: true, labels: true, snap: true, model: false };
+const prefs = { grid: true, rooms: true, labels: true, snap: true, model: false, paint: false };
 let view3d = false, addPointFn = null;
 const listeners = new Set();
 const emit = kind => listeners.forEach(fn => { try { fn(kind); } catch (e) { console.error(e); } });
@@ -1107,6 +1109,17 @@ function renderRooms() {
     const label = `<text class="room-name" x="${x}" y="${y}" font-size="${fs}">${esc(name)}</text>`;
     const area = sf ? `<text class="room-sf" x="${x}" y="${(y + fs * 1.2).toFixed(2)}" font-size="${(fs * .8).toFixed(2)}">${n === 12 || n === 19 || n === 21 ? '~' : ''}${sf} SF</text>` : '';
     return label + area;
+  }).join('');
+}
+// Paint: a band along each wall face, coloured by the paint for the room it faces.
+function renderPaint() {
+  const plan = window.WP_ACTIVE_PLAN, g = $('paint');
+  if (!prefs.paint || !plan || !window.PlanCore || !plan.paints) { g.innerHTML = ''; return; }
+  const band = 0.9;                                              // pt, drawn just inside the room
+  g.innerHTML = PlanCore.paintLayout(plan).filter(r => r.room && r.paint && plan.paints[r.paint]).map(r => {
+    const off = band / 2 / PT, a = [r.p0[0] + r.normal[0] * off, r.p0[1] + r.normal[1] * off], b = [r.p1[0] + r.normal[0] * off, r.p1[1] + r.normal[1] * off];
+    const p = plan.paints[r.paint];
+    return `<line x1="${(O.x + a[0] * PT).toFixed(2)}" y1="${(O.y + a[1] * PT).toFixed(2)}" x2="${(O.x + b[0] * PT).toFixed(2)}" y2="${(O.y + b[1] * PT).toFixed(2)}" stroke="${p.hex}" stroke-width="${band}"><title>${esc(p.name)} (${esc(p.code)})</title></line>`;
   }).join('');
 }
 // Bathroom vanities come from the plan data (not the PDF) so 2D and 3D share one size.
@@ -1444,6 +1457,7 @@ tg('tg-rooms', 'rooms', renderRooms);
 tg('tg-labels', 'labels', render);
 tg('tg-snap', 'snap', () => {});
 tg('tg-model', 'model', renderModel);
+tg('tg-paint', 'paint', renderPaint);
 const pop = $('reset-pop'), rb = $('reset-btn');
 const closePop = () => { pop.hidden = true; rb.setAttribute('aria-expanded', 'false'); };
 rb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; rb.setAttribute('aria-expanded', String(!pop.hidden)); };
@@ -1455,8 +1469,8 @@ $('reset-clear').onclick = () => { checkpoint(); items = []; selId = null; close
 // ---- Boot ----
 load();
 $('grid').style.display = prefs.grid ? '' : 'none';
-['tg-grid', 'tg-rooms', 'tg-labels', 'tg-snap', 'tg-model'].forEach(id => { $(id).checked = !!prefs[{ 'tg-grid': 'grid', 'tg-rooms': 'rooms', 'tg-labels': 'labels', 'tg-snap': 'snap', 'tg-model': 'model' }[id]]; });
-renderRooms(); render(); renderInspector(); renderFixtures(); renderModel();
+['tg-grid', 'tg-rooms', 'tg-labels', 'tg-snap', 'tg-model', 'tg-paint'].forEach(id => { $(id).checked = !!prefs[{ 'tg-grid': 'grid', 'tg-rooms': 'rooms', 'tg-labels': 'labels', 'tg-snap': 'snap', 'tg-model': 'model', 'tg-paint': 'paint' }[id]]; });
+renderRooms(); render(); renderInspector(); renderPaint(); renderFixtures(); renderModel();
 $('plan-edited').hidden = activePlan === window.WP_PLAN;
 
 // ---- 2D / 3D view switch and the API the 3D view uses ----
@@ -1494,7 +1508,7 @@ window.WPPlanner = {
     try { p === window.WP_PLAN ? localStorage.removeItem(PLAN_KEY) : localStorage.setItem(PLAN_KEY, JSON.stringify(p)); } catch (e) {}
     $('plan-edited').hidden = p === window.WP_PLAN;
     if (p !== window.WP_PLAN && !prefs.model) { prefs.model = true; $('tg-model').checked = true; save(); }
-    renderFixtures(); renderModel();
+    renderPaint(); renderFixtures(); renderModel();
   },
   setView: switchView,
 };

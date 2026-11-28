@@ -44,6 +44,22 @@ EXTRA_BADGES = {4: (249.0, 198.0), 26: (579.0, 713.0)}
 # Owner-confirmed fixture sizes (override what the drawing shows).
 VANITY_DEPTH = 21/12              # "All of the bathroom vanities are 21 inches deep"
 VANITY_HEIGHT = 34/12             # not measured: typical vanity height, assumed
+# Owner's paint schedule. Hex values are the published screen colours (approximate on screen).
+PAINTS = {
+    'SW7508': dict(name='Tavern Taupe', brand='Sherwin-Williams', code='SW 7508', hex='#9C8A79', lrv=27),
+    'SW6209': dict(name='Ripe Olive', brand='Sherwin-Williams', code='SW 6209', hex='#44483D', lrv=6),
+}
+FINISHES = dict(
+    note='Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then '
+         'overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). '
+         'Later rules win. Exterior faces, ceilings, trim and doors are not specified.',
+    interiorWalls='SW7508',
+    rules=[
+        dict(room='R11', paint='SW6209', note='Left Hallway'),
+        dict(room='R13', paint='SW6209', note='Left Hall Bathroom'),
+        dict(room='R06', wall='north', paint='SW6209', note='Dining Room north wall'),
+    ],
+)
 DEFAULTS = dict(wallHeight=10.0, interiorDoorHeight=82/12, exteriorDoorHeight=8.0,
                 windowHead=8.0, garageDoorHeight=7.0, passthroughHead=8.0)
 
@@ -697,6 +713,7 @@ def main(final_pdf, measured_pdf):
         drawing=dict(ptPerFoot=PT, originPt=list(O), note='2D drawing is the Final PDF at 1/8" = 1\'-0" (9 pt = 1 ft).'),
         defaults=dict(wallHeight=DEFAULTS['wallHeight'], eyeHeight=5+7/12, wallThicknessInterior=ft(2.91/PT),
                       wallThicknessExterior=ft(3.135/PT)),
+        paints=PAINTS, finishes=FINISHES,
         walls=out_walls, openings=out_open, fixtures=fixtures,
         solids=[dict(id=f'S{i+1:02d}', polygon=s, height=None, note='fireplace mass' if i == 0 else 'wall chase')
                 for i, s in enumerate(solids)],

@@ -95,6 +95,34 @@ test('every bathroom vanity is built 21" deep, backed onto its wall face', () =>
   }
 });
 
+test('paint: Tavern Taupe everywhere, Ripe Olive in rooms 11 and 13 and on the Dining Room north wall', () => {
+  assert.strictEqual(PLAN.paints.SW7508.name, 'Tavern Taupe'); assert.strictEqual(PLAN.paints.SW6209.name, 'Ripe Olive');
+  const L = Core.paintLayout(PLAN).filter(r => r.room);
+  const room = id => PLAN.rooms.find(r => r.id === id);
+  for (const r of L) {
+    const name = room(r.room).name;
+    const olive = name === 'Left Hallway' || name === 'Left Hall Bathroom' || (name === 'Dining Room' && r.normal[1] > 0.7);
+    assert.strictEqual(r.paint, olive ? 'SW6209' : 'SW7508', `${r.wall} ${r.side} face in ${name}`);
+  }
+  // the Dining Room's north wall really is olive, and its other walls are taupe
+  const din = L.filter(r => room(r.room).name === 'Dining Room');
+  assert.ok(din.some(r => r.paint === 'SW6209') && din.some(r => r.paint === 'SW7508'));
+  // a wall shared by two rooms can carry two colours: olive on the hallway side only
+  const shared = L.find(r => r.paint === 'SW6209' && room(r.room).name === 'Left Hallway' && L.some(o => o.wall === r.wall && o.side !== r.side && o.paint === 'SW7508'));
+  assert.ok(shared, 'a hallway wall is olive on one face and taupe on the other');
+  assert.ok(S.paintArea.SW6209 > 100 && S.paintArea.SW7508 > S.paintArea.SW6209);
+});
+test('paint colours reach the 3D wall mesh', () => {
+  const col = S.meshes.walls.colors; assert.ok(col && col.length === S.meshes.walls.positions.length);
+  const hex = h => Core.hexRgb(h).map(v => +v.toFixed(4)), seen = new Set();
+  for (let i = 0; i < col.length; i += 3) seen.add([col[i], col[i + 1], col[i + 2]].map(v => +v.toFixed(4)).join());
+  assert.ok(seen.has(hex(PLAN.paints.SW7508.hex).join()) && seen.has(hex(PLAN.paints.SW6209.hex).join()));
+});
+test('rejects a paint rule that names an unknown paint or room', () => {
+  const p = clone(PLAN); p.finishes.rules.push({ room: 'R99', paint: 'SW0000' });
+  const e = Core.validate(p).errors; assert.ok(e.some(x => /SW0000/.test(x)) && e.some(x => /R99/.test(x)));
+});
+
 // ---- measurement changes ---------------------------------------------------------------
 test('a vanity moves with its wall and follows a depth change', () => {
   const p = clone(PLAN); const fx = p.fixtures[0], w = p.walls.find(x => x.id === fx.wall), f = Core.frame(w);
