@@ -142,6 +142,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 .tools-2d { display: contents; }
 .chip { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--ink); }
 .stage3d { grid-area: stage; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--sheet); }
+#fixtures .fx { fill: none; stroke: var(--line-soft); stroke-width: .525; }
 #model .m-wall { fill: color-mix(in srgb, var(--sel) 18%, transparent); stroke: var(--sel); stroke-width: .35; }
 #model .m-open { stroke-width: 1.1; stroke-linecap: butt; }
 #model .m-door { stroke: var(--danger); } #model .m-window { stroke: var(--slate-s); } #model .m-open-k { stroke: var(--accent); }
@@ -261,14 +262,6 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 <path d="M 321.52 611.74 L 389.17 611.74" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
 <path d="M 389.17 611.74 L 389.17 627.86" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
 <path d="M 389.17 627.86 L 321.52 627.86" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 120.4 441.52 L 120.4 424.94" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 120.4 424.94 L 198.34 424.94" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 198.34 424.94 L 198.34 441.52" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 198.34 441.52 L 120.4 441.52" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 284.8 139.38 L 284.8 123.03" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 284.8 123.03 L 312.57 123.03" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 312.57 123.03 L 312.57 139.38" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
-<path d="M 312.57 139.38 L 284.8 139.38" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
 <path d="M 259.93 204.78 L 259.93 188.43" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
 <path d="M 259.93 188.43 L 304.95 188.43" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
 <path d="M 304.95 188.43 L 304.95 204.78" style="fill:none;stroke:var(--line-soft);stroke-width:0.525"/>
@@ -843,7 +836,6 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 <path d="M 179.25 432 C 179.25 431.75 179.05 431.55 178.8 431.55 C 178.55 431.55 178.35 431.75 178.35 432 C 178.35 432.25 178.55 432.45 178.8 432.45 C 179.05 432.45 179.25 432.25 179.25 432" style="fill:var(--fixture)"/>
 <path d="M 178.8 786.3 L 178.8 788.8" style="fill:none;stroke:var(--line-soft);stroke-width:0.6" transform="matrix(1,0,0,-1,0,1224)"/>
 <path d="M 179.5 786.3 C 179.5 786.69 179.19 787 178.8 787 C 178.41 787 178.1 786.69 178.1 786.3 C 178.1 785.91 178.41 785.6 178.8 785.6 C 179.19 785.6 179.5 785.91 179.5 786.3" style="fill:none;stroke:var(--line-soft);stroke-width:0.6" transform="matrix(1,0,0,-1,0,1224)"/>
-<path d="M 670.1 457.5 L 686.6 457.5 L 686.6 546.86 L 670.1 546.86 Z M 670.1 457.5" style="fill:none;stroke:var(--line-soft);stroke-width:0.53" transform="matrix(1,0,0,-1,0,1224)"/>
 <path d="M 682 524.52 C 682 528.16 680.03 531.12 677.6 531.12 C 675.17 531.12 673.2 528.16 673.2 524.52 C 673.2 520.88 675.17 517.92 677.6 517.92 C 680.03 517.92 682 520.88 682 524.52" style="fill:none;stroke:var(--line-soft);stroke-width:0.5" transform="matrix(1,0,0,-1,0,1224)"/>
 <path d="M 678.05 699.48 C 678.05 699.23 677.85 699.03 677.6 699.03 C 677.35 699.03 677.15 699.23 677.15 699.48 C 677.15 699.73 677.35 699.93 677.6 699.93 C 677.85 699.93 678.05 699.73 678.05 699.48" style="fill:var(--fixture)"/>
 <path d="M 683.3 524.52 L 680.8 524.52" style="fill:none;stroke:var(--line-soft);stroke-width:0.6" transform="matrix(1,0,0,-1,0,1224)"/>
@@ -883,6 +875,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 <path d="M 456.88 799.36 C 456.88 811.38 447.14 821.12 435.12 821.12" style="fill:none;stroke:var(--line);stroke-width:0.338" transform="matrix(1,0,0,-1,0,1224)"/>
 <!--/DRAWING:PLAN-->
         </g>
+        <g id="fixtures" pointer-events="none"></g>
         <g id="model" pointer-events="none"></g>
         <g id="furniture"></g>
         <g id="labels"></g>
@@ -1114,6 +1107,16 @@ function renderRooms() {
     const label = `<text class="room-name" x="${x}" y="${y}" font-size="${fs}">${esc(name)}</text>`;
     const area = sf ? `<text class="room-sf" x="${x}" y="${(y + fs * 1.2).toFixed(2)}" font-size="${(fs * .8).toFixed(2)}">${n === 12 || n === 19 || n === 21 ? '~' : ''}${sf} SF</text>` : '';
     return label + area;
+  }).join('');
+}
+// Bathroom vanities come from the plan data (not the PDF) so 2D and 3D share one size.
+function renderFixtures() {
+  const plan = window.WP_ACTIVE_PLAN, g = $('fixtures');
+  if (!plan || !window.PlanCore) { g.innerHTML = ''; return; }
+  const P = p => `${(O.x + p[0] * PT).toFixed(2)},${(O.y + p[1] * PT).toFixed(2)}`;
+  g.innerHTML = (plan.fixtures || []).map(fx => {
+    const w = plan.walls.find(x => x.id === fx.wall); if (!w) return '';
+    return `<polygon class="fx" points="${PlanCore.fixtureFootprint(w, fx).map(P).join(' ')}"><title>${fx.id} vanity · ${PlanCore.formatFtIn(fx.width)} wide × ${PlanCore.formatFtIn(fx.depth)} deep</title></polygon>`;
   }).join('');
 }
 function renderModel() {
@@ -1453,7 +1456,7 @@ $('reset-clear').onclick = () => { checkpoint(); items = []; selId = null; close
 load();
 $('grid').style.display = prefs.grid ? '' : 'none';
 ['tg-grid', 'tg-rooms', 'tg-labels', 'tg-snap', 'tg-model'].forEach(id => { $(id).checked = !!prefs[{ 'tg-grid': 'grid', 'tg-rooms': 'rooms', 'tg-labels': 'labels', 'tg-snap': 'snap', 'tg-model': 'model' }[id]]; });
-renderRooms(); render(); renderInspector(); renderModel();
+renderRooms(); render(); renderInspector(); renderFixtures(); renderModel();
 $('plan-edited').hidden = activePlan === window.WP_PLAN;
 
 // ---- 2D / 3D view switch and the API the 3D view uses ----
@@ -1491,7 +1494,7 @@ window.WPPlanner = {
     try { p === window.WP_PLAN ? localStorage.removeItem(PLAN_KEY) : localStorage.setItem(PLAN_KEY, JSON.stringify(p)); } catch (e) {}
     $('plan-edited').hidden = p === window.WP_PLAN;
     if (p !== window.WP_PLAN && !prefs.model) { prefs.model = true; $('tg-model').checked = true; save(); }
-    renderModel();
+    renderFixtures(); renderModel();
   },
   setView: switchView,
 };

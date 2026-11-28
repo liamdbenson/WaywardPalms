@@ -111,6 +111,7 @@
     mats.ceil = new T.MeshLambertMaterial({ color: 0xf7f5f0, side: T.FrontSide });
     mats.glass = new T.MeshPhongMaterial({ color: 0x9cc6e4, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false, shininess: 80 });
     mats.door = new T.MeshLambertMaterial({ color: 0xa98461 });
+    mats.fixture = new T.MeshLambertMaterial({ color: 0xbfb6a8 });
     mats.furn = {};
     for (const [k, c] of Object.entries(FURN_COLORS)) {
       mats.furn[k] = new T.MeshLambertMaterial({ color: c });
@@ -171,6 +172,7 @@
     meshes.ceilings = add(out.meshes.ceilings, mats.ceil, 'ceilings');
     meshes.doors = add(out.meshes.doors, mats.door, 'doors');
     meshes.glass = add(out.meshes.glass, mats.glass, 'glass'); meshes.glass.renderOrder = 2;
+    meshes.fixtures = add(out.meshes.fixtures, mats.fixture, 'fixtures');
     const b = out.bounds, span = Math.max(b[2] - b[0], b[3] - b[1]) * 3;
     ground.scale.set(span, span, 1); ground.position.x = (b[0] + b[2]) / 2; ground.position.z = (b[1] + b[3]) / 2;
     applyLook();
@@ -543,6 +545,7 @@
     const w = plan.walls.find(x => x.id === editWall);
     const H = Core.wallHeights(plan)[plan.walls.indexOf(w)];
     const ops = w ? plan.openings.filter(o => o.wall === w.id).sort((a, b) => a.offset - b.offset) : [];
+    const fxs = w ? (plan.fixtures || []).filter(x => x.wall === w.id) : [];
     body.innerHTML = `
       <p class="empty" style="font-size:12px;margin:0">Lengths take feet-inches (5' 7 1/2") or decimal feet. Positions are measured from the house's NW exterior corner (east, south). Openings stay attached to their wall by their offset from the wall's start.</p>
       <label>Wall (or click one in the view)
@@ -559,7 +562,13 @@
           <label>Offset to center<input data-op="${o.id}" data-k="offset" value="${fmt(o.offset)}"></label><label>Width<input data-op="${o.id}" data-k="width" value="${fmt(o.width)}"></label>
           <label>Height<input data-op="${o.id}" data-k="height" value="${o.height == null ? '' : fmt(o.height)}" placeholder="full"></label><label>Sill<input data-op="${o.id}" data-k="sill" value="${fmt(o.sill || 0)}"></label>
         </div></div>`).join('')}
+      ${fxs.map(x => `<div class="op"><span class="op-h">${x.id} · ${x.kind} (${x.side} face${x.sinks ? ', ' + x.sinks + ' sink' + (x.sinks > 1 ? 's' : '') : ''})</span>
+        <div class="grid2">
+          <label>Offset to center<input data-fx="${x.id}" data-k="offset" value="${fmt(x.offset)}"></label><label>Width<input data-fx="${x.id}" data-k="width" value="${fmt(x.width)}"></label>
+          <label>Depth<input data-fx="${x.id}" data-k="depth" value="${fmt(x.depth)}"></label><label>Height<input data-fx="${x.id}" data-k="height" value="${fmt(x.height)}"></label>
+        </div></div>`).join('')}
       <div class="row"><button class="btn primary" id="ed-apply">Apply and rebuild</button></div>` : ''}
+      ${!w && (plan.fixtures || []).length ? `<p class="empty" style="font-size:12px;margin:0">Vanities: ${(plan.fixtures).map(x => `${x.id} on ${x.wall}, ${fmt(x.width)} × ${fmt(x.depth)} deep`).join(' · ')}. Pick their wall to edit them.</p>` : ''}
       <div class="msgs" id="ed-msgs">${editMsgs}</div>
       <div class="row">
         <button class="btn" id="ed-json-t">${jsonOpen ? 'Hide JSON' : 'Edit as JSON'}</button>
@@ -580,6 +589,11 @@
           if (k === 'height' && !raw) { o.height = null; return; }
           const v = Core.parseLength(raw); if (!isFinite(v)) throw new Error(`${o.id} ${k}: "${raw}" is not a length`);
           o[k] = v;
+        });
+        body.querySelectorAll('[data-fx]').forEach(inp => {
+          const x = next.fixtures.find(f => f.id === inp.dataset.fx), k = inp.dataset.k, raw = inp.value.trim();
+          const v = Core.parseLength(raw); if (!isFinite(v)) throw new Error(`${x.id} ${k}: "${raw}" is not a length`);
+          x[k] = v;
         });
       } catch (err) { editMsgs = `<div class="err">${esc(err.message)}</div>`; renderEditor(); return; }
       applyPlan(next);
@@ -608,7 +622,7 @@
     const r = rebuild(next);
     if (r.errors && r.errors.length) { editMsgs = r.errors.map(e => `<div class="err">• ${esc(e)}</div>`).join(''); renderEditor(); return r; }
     API.setPlan(isFile ? API.filePlan() : next);
-    editMsgs = `<div class="ok">Rebuilt: ${built.stats.walls} walls, ${built.stats.openings} openings.</div>` + v.warnings.map(e => `<div class="wrn">• ${esc(e)}</div>`).join('');
+    editMsgs = `<div class="ok">Rebuilt: ${built.stats.walls} walls, ${built.stats.openings} openings, ${built.stats.fixtures} vanities.</div>` + v.warnings.map(e => `<div class="wrn">• ${esc(e)}</div>`).join('');
     renderEditor(); updateWarnings();
     return v;
   }

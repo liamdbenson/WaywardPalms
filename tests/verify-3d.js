@@ -19,7 +19,7 @@ const test = (name, fn) => { try { fn(); passed++; console.log('  ok  ' + name);
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b} (tol ${tol})`);
 const len = w => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
 
-console.log('plan-data.js: %d walls, %d openings, %d rooms, units=%s', PLAN.walls.length, PLAN.openings.length, PLAN.rooms.length, PLAN.units);
+console.log('plan-data.js: %d walls, %d openings, %d fixtures, %d rooms, units=%s', PLAN.walls.length, PLAN.openings.length, (PLAN.fixtures || []).length, PLAN.rooms.length, PLAN.units);
 
 test('schema states its unit and every number is finite', () => {
   assert.strictEqual(PLAN.units, 'ft');
@@ -61,7 +61,7 @@ test('every opening is cut through its wall: jambs at offset ± width/2, with he
   }
 });
 test('static geometry is merged into a handful of meshes', () => {
-  assert.strictEqual(Object.keys(S.meshes).length, 5);
+  assert.strictEqual(Object.keys(S.meshes).length, 6);
   for (const [k, m] of Object.entries(S.meshes)) {
     assert.strictEqual(m.positions.length, m.normals.length, k);
     for (const i of m.indices) assert.ok(i < m.positions.length / 3, k + ' index in range');
@@ -82,7 +82,29 @@ test('walls have no exactly coincident top faces (no z-fighting at joints)', () 
   assert.strictEqual(overlaps, 0);
 });
 
+test('every bathroom vanity is built 21" deep, backed onto its wall face', () => {
+  assert.strictEqual(S.stats.fixtures, (PLAN.fixtures || []).length);
+  assert.ok(PLAN.fixtures.length >= 3, 'three bathroom vanities');
+  for (const fx of PLAN.fixtures) {
+    assert.strictEqual(fx.kind, 'vanity');
+    near(fx.depth * 12, 21, 1e-9, fx.id + ' data depth');
+    const b = S.fixtures.find(x => x.id === fx.id), w = PLAN.walls.find(x => x.id === fx.wall), f = Core.frame(w);
+    near(b.depth * 12, 21, 1e-6, fx.id + ' 3D depth'); near(b.width, fx.width, 1e-6, fx.id + ' width');
+    for (const q of b.footprint.slice(0, 2)) near(Math.abs((q[0] - w.a[0]) * f.n[0] + (q[1] - w.a[1]) * f.n[1]), f.h, 1e-9, fx.id + ' back on wall face');
+    assert.ok(S.colliders.some(c => c.kind === 'fixture' && c.id === fx.id), fx.id + ' blocks walking');
+  }
+});
+
 // ---- measurement changes ---------------------------------------------------------------
+test('a vanity moves with its wall and follows a depth change', () => {
+  const p = clone(PLAN); const fx = p.fixtures[0], w = p.walls.find(x => x.id === fx.wall), f = Core.frame(w);
+  const before = S.fixtures.find(x => x.id === fx.id).footprint[0];
+  w.a = [w.a[0] + f.n[0] * 0.25, w.a[1] + f.n[1] * 0.25]; w.b = [w.b[0] + f.n[0] * 0.25, w.b[1] + f.n[1] * 0.25];
+  fx.depth = 22 / 12;
+  const S2 = Core.buildScene(p), b = S2.fixtures.find(x => x.id === fx.id);
+  near(b.footprint[0][0] - before[0], f.n[0] * 0.25, 1e-9, 'moved x'); near(b.footprint[0][1] - before[1], f.n[1] * 0.25, 1e-9, 'moved y');
+  near(b.depth * 12, 22, 1e-6, 'new depth');
+});
 test('moving a wall end re-positions its openings (attached by offset) and rebuilds', () => {
   const p = clone(PLAN);
   const o = p.openings.find(x => x.kind === 'door');
@@ -148,6 +170,12 @@ test('rejects an opening left behind when its wall is shortened', () => {
   const f = Core.frame(w); const keep = o.offset - o.width; w.b = [w.a[0] + f.u[0] * keep, w.a[1] + f.u[1] * keep];
   assert.ok(Core.validate(p).errors.some(e => e.includes(o.id)));
 });
+test('rejects a vanity with no depth or wider than its wall', () => {
+  const p = clone(PLAN); p.fixtures[0].depth = 0;
+  assert.ok(Core.validate(p).errors.some(e => e.includes(p.fixtures[0].id) && /depth/.test(e)));
+  const q = clone(PLAN); q.fixtures[0].width = 80;
+  assert.ok(Core.validate(q).errors.some(e => e.includes(q.fixtures[0].id) && /runs past/.test(e)));
+});
 test('rejects overlapping openings', () => {
   const p = clone(PLAN);
   const wid = Object.entries(p.openings.reduce((m, o) => (m[o.wall] = (m[o.wall] || 0) + 1, m), {})).find(([, n]) => n >= 2)[0];
@@ -183,4 +211,4 @@ test('walker cannot pass through a solid wall but can walk through a doorway', (
   assert.ok(side >= g.h + 0.75 - 0.02, `stopped in front of ${solid.id} (side=${side.toFixed(3)})`);
 });
 
-console.log(`\n${passed} checks passed${process.exitCode ? ', some FAILED' : ''}. Scene: ${S.stats.walls} walls, ${S.stats.openings} openings, ${S.stats.triangles} triangles, ${Object.keys(S.meshes).length} static meshes.`);
+console.log(`\n${passed} checks passed${process.exitCode ? ', some FAILED' : ''}. Scene: ${S.stats.walls} walls, ${S.stats.openings} openings, ${S.stats.triangles} triangles, ${S.stats.fixtures} vanities, ${Object.keys(S.meshes).length} static meshes.`);

@@ -41,6 +41,9 @@ ROOM_KEY = {
 }
 # Badges the Final PDF draws smaller than the rest (positions read from the plan).
 EXTRA_BADGES = {4: (249.0, 198.0), 26: (579.0, 713.0)}
+# Owner-confirmed fixture sizes (override what the drawing shows).
+VANITY_DEPTH = 21/12              # "All of the bathroom vanities are 21 inches deep"
+VANITY_HEIGHT = 34/12             # not measured: typical vanity height, assumed
 DEFAULTS = dict(wallHeight=10.0, interiorDoorHeight=82/12, exteriorDoorHeight=8.0,
                 windowHead=8.0, garageDoorHeight=7.0, passthroughHead=8.0)
 
@@ -639,6 +642,53 @@ def main(final_pdf, measured_pdf):
                     d[key] = op[key]
             d['source'] = op['source']
             out_open.append(d)
+    # ---- fixtures: bathroom vanities (outline lines around oval sinks, against a wall) --
+    wid_of = {id(w): f'W{k+1:03d}' for k, w in enumerate(walls)}
+    flines, sinks = [], []
+    for d, st, M in flat:
+        s_ = st.get('stroke') or ''
+        if s_.startswith('rgb(66.2') and st.get('stroke-width') in ('0.525', '0.53') and 'C' not in d:
+            for sub in path_points(d, M):           # single lines or closed outlines: use every edge
+                segs = list(zip(sub, sub[1:])) + ([(sub[-1], sub[0])] if len(sub) > 2 else [])
+                flines.extend([a, b] for a, b in segs if math.dist(a, b) > 6)
+        elif s_.startswith('rgb(66.299438%') and st.get('stroke-width') == '0.5' and 'C' in d:
+            pts = [q for sub in path_points(d, M) for q in sub]
+            xs = [q[0] for q in pts]; ys = [q[1] for q in pts]
+            if 6 < max(xs)-min(xs) < 16 and 6 < max(ys)-min(ys) < 16 and max(ys) < 960:
+                sinks.append(((min(xs)+max(xs))/2, (min(ys)+max(ys))/2))
+    vans = {}
+    for c in sinks:
+        best = None
+        for w in walls:
+            u = w['u']; n = (-u[1], u[0]); L = math.dist(w['a'], w['b'])
+            sc = (c[0]-w['a'][0])*u[0]+(c[1]-w['a'][1])*u[1]
+            off = (c[0]-w['a'][0])*n[0]+(c[1]-w['a'][1])*n[1]
+            dface = abs(off)-w['t']/2
+            if 0 <= sc <= L and 0 < dface < 25 and (best is None or dface < best[0]):
+                best = (dface, w, 1 if off > 0 else -1, sc)
+        if not best:
+            continue
+        _, w, sg, sc = best; u = w['u']; n = (-u[1], u[0])
+        front = None
+        for e in flines:
+            dx, dy = e[1][0]-e[0][0], e[1][1]-e[0][1]
+            if abs(dx*u[1]-dy*u[0])/math.hypot(dx, dy) > 0.02:
+                continue
+            off = ((e[0][0]-w['a'][0])*n[0]+(e[0][1]-w['a'][1])*n[1])*sg - w['t']/2
+            pr = sorted((q[0]-w['a'][0])*u[0]+(q[1]-w['a'][1])*u[1] for q in e)
+            if 12 < off < 22 and pr[0]-1 <= sc <= pr[1]+1 and (front is None or off < front[0]):
+                front = (off, pr[0], pr[1])
+        if front:
+            vans.setdefault((id(w), round(front[1], 1), round(front[2], 1), sg), [w, sg, front, 0])[3] += 1
+    fixtures = []
+    for k, (w, sg, (off, s0, s1), nsinks) in enumerate(sorted(vans.values(), key=lambda v: (v[0]['a'][1], v[0]['a'][0]))):
+        fixtures.append(dict(id=f'V{k+1:02d}', kind='vanity', wall=wid_of[id(w)], side='right' if sg > 0 else 'left',
+                             offset=ft((s0+s1)/2/PT), width=ft((s1-s0)/PT), depth=ft(VANITY_DEPTH), height=ft(VANITY_HEIGHT),
+                             sinks=nsinks, source=f'Final PDF outline drawn {off/PT*12:.1f}" deep; depth set to 21" per owner'))
+    if fixtures:
+        notes.append(f'Bathroom vanities: {len(fixtures)} found. Depth 21" per owner (drawings show about 22"); '
+                     f'height not measured, assumed {VANITY_HEIGHT*12:.0f}".')
+
     data = dict(
         schema='wayward-palms-plan/1',
         units='ft',
@@ -647,7 +697,7 @@ def main(final_pdf, measured_pdf):
         drawing=dict(ptPerFoot=PT, originPt=list(O), note='2D drawing is the Final PDF at 1/8" = 1\'-0" (9 pt = 1 ft).'),
         defaults=dict(wallHeight=DEFAULTS['wallHeight'], eyeHeight=5+7/12, wallThicknessInterior=ft(2.91/PT),
                       wallThicknessExterior=ft(3.135/PT)),
-        walls=out_walls, openings=out_open,
+        walls=out_walls, openings=out_open, fixtures=fixtures,
         solids=[dict(id=f'S{i+1:02d}', polygon=s, height=None, note='fireplace mass' if i == 0 else 'wall chase')
                 for i, s in enumerate(solids)],
         rooms=rooms,
@@ -663,7 +713,7 @@ def main(final_pdf, measured_pdf):
     print('(function (root) {\nconst PLAN = ' + js + ';\n'
           'if (typeof module !== "undefined" && module.exports) module.exports = PLAN; else root.WP_PLAN = PLAN;\n'
           '})(typeof self !== "undefined" ? self : this);')
-    print(f'walls={len(out_walls)} openings={len(out_open)} rooms={len(rooms)} solids={len(solids)}', file=sys.stderr)
+    print(f'walls={len(out_walls)} openings={len(out_open)} fixtures={len(fixtures)} rooms={len(rooms)} solids={len(solids)}', file=sys.stderr)
     for n in notes:
         print('NOTE', n, file=sys.stderr)
 

@@ -79,9 +79,16 @@ const assert = require('assert');
   st = await page.evaluate(() => WP3D.state()); assert.strictEqual(st.mode, 'fp');
   const yawFor = (nx, ny) => Math.atan2(nx, -ny);                    // facing (nx, ny) in plan
   await page.evaluate(([x, y, yaw]) => WP3D.walkTo(x, y, yaw), [door.c[0] + door.n[0] * 2.5, door.c[1] + door.n[1] * 2.5, yawFor(-door.n[0], -door.n[1])]);
-  await page.keyboard.down('w'); await page.waitForTimeout(1400); await page.keyboard.up('w');
-  st = await page.evaluate(() => WP3D.state());
-  const side = (st.avatar.x - door.c[0]) * door.n[0] + (st.avatar.y - door.c[1]) * door.n[1];
+  // hold W until the walker is through (frame rate varies with software rendering), at most 8 s
+  await page.keyboard.down('w');
+  let side = 0;
+  for (let t = 0; t < 80; t++) {
+    await page.waitForTimeout(100);
+    st = await page.evaluate(() => WP3D.state());
+    side = (st.avatar.x - door.c[0]) * door.n[0] + (st.avatar.y - door.c[1]) * door.n[1];
+    if (side < -1.5) break;
+  }
+  await page.keyboard.up('w');
   assert.ok(side < -1, `walked through the doorway (side ${side.toFixed(2)})`);
   ok('first person: W walks through a door opening');
   await shot('04-first-person.png');
@@ -95,7 +102,7 @@ const assert = require('assert');
   const inside = await page.evaluate(w => { const p = [w.m[0] + w.n[0] * 2, w.m[1] + w.n[1] * 2]; return WP_PLAN.rooms.some(r => PlanCore.pointInPolygon(p, r.polygon)) ? 1 : -1; }, wall);
   const s0 = inside;
   await page.evaluate(([x, y, yaw]) => WP3D.walkTo(x, y, yaw), [wall.m[0] + wall.n[0] * 2 * s0, wall.m[1] + wall.n[1] * 2 * s0, yawFor(-wall.n[0] * s0, -wall.n[1] * s0)]);
-  await page.keyboard.down('w'); await page.waitForTimeout(1500); await page.keyboard.up('w');
+  await page.keyboard.down('w'); await page.waitForTimeout(4000); await page.keyboard.up('w');
   st = await page.evaluate(() => WP3D.state());
   const d2 = ((st.avatar.x - wall.m[0]) * wall.n[0] + (st.avatar.y - wall.m[1]) * wall.n[1]) * s0;
   assert.ok(d2 >= wall.h + 0.7, `stopped by wall ${wall.id} (${d2.toFixed(2)} ft from its centre line)`);

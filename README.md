@@ -7,7 +7,7 @@ three.js 0.149.0 from cdnjs.cloudflare.com.
 | File | What it is |
 | --- | --- |
 | `index.html` | The app. The 2D planner (the Final PDF drawn at 1/8″ = 1′-0″, plus furniture), the 2D/3D switch, and the shared furniture state. |
-| `plan-data.js` | **The plan model: the single source of truth for walls, openings, rooms and solids.** |
+| `plan-data.js` | **The plan model: the single source of truth for walls, openings, fixtures, rooms and solids.** |
 | `plan-core.js` | Units, validation, wall joins, and generation of meshes and colliders. Plain JS, no three.js, so it also runs in Node. |
 | `planner-3d.js` | The three.js view: overhead orbit, first-person walk, furniture editing, "Edit dimensions". Holds no house dimensions of its own. |
 | `tests/verify-3d.js` | Node check: builds the scene from the data and checks wall, opening and room-area counts, the effect of measurement changes, and validation. |
@@ -27,6 +27,7 @@ UI shows feet-inches to the nearest 1/16″ (`PlanCore.formatFtIn`). Inputs acce
 ```
 walls[]     { id, a:[x,y], b:[x,y], thickness, exterior, height? }   centre line, ft
 openings[]  { id, wall, kind, offset, width, height, sill, style?, leaves?, hinge?, swing?, source }
+fixtures[]  { id, kind:"vanity", wall, side, offset, width, depth, height, sinks, source }
 rooms[]     { id, num, name, polygon:[[x,y]...], keyArea, ceiling }
 solids[]    { id, polygon, height }     fireplace mass and a chase: full-height blocks
 defaults    { wallHeight, eyeHeight, ... }
@@ -38,6 +39,11 @@ assumptions[]  every place the extractor had to guess
 * `kind`: `door` (`style` swing / bifold / pocket), `window` (`style: "panel"` for full-height
   fixed glass), `open` (no door; `height: null` means no header), `garage`, `passthrough`.
 * `hinge` is `start`, `end` or `both`. `swing` is `left` or `right`, seen walking from `a` to `b`.
+* A **fixture** (the bathroom vanities) sits against one face of a wall: `side` picks the face
+  (left or right of `a`→`b`), `offset` and `width` place it along the wall like an opening,
+  and `depth` runs into the room. All three vanities are **21″ deep** (owner's measurement;
+  the PDF draws them about 22″). Their 34″ height is assumed. They appear in 3D, block
+  walking, and are drawn in 2D from this data rather than from the PDF.
 * `height` and `sill` are in feet. A wall without `height` takes the tallest ceiling of the
   rooms beside it (10′ in most rooms, 13′ in the Office, 15′ in the Foyer).
 
@@ -55,11 +61,13 @@ Pick whichever suits the change:
 
 What validation catches: zero-length walls, bad thickness or height, openings that run past
 their wall's clear length (for example after a wall is shortened), overlapping openings on
-one wall, crossing walls, room polygons that are too small, and room areas far from the
+one wall, crossing walls, vanities with a bad size or running past their wall (or standing
+in front of an opening), room polygons that are too small, and room areas far from the
 measured key. For furniture it flags pieces outside the house footprint and pieces that
 overlap a wall. Furniture that overlaps a wall is also tinted red in 3D.
 
-The 2D drawing is the Final PDF itself, so it does not move when you edit the model. Turn
+The 2D drawing is the Final PDF itself, so it does not move when you edit the model.
+The exception is the bathroom vanities, which are drawn from the data and follow edits. Turn
 on **Wall model** in the 2D toolbar to outline the walls and openings the 3D view is built
 from. It switches on automatically once the plan is edited.
 

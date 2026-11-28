@@ -1168,6 +1168,44 @@ const PLAN = {
    "source": "default"
   }
  ],
+ "fixtures": [
+  {
+   "id": "V01",
+   "kind": "vanity",
+   "wall": "W001",
+   "side": "right",
+   "offset": 19.9711,
+   "width": 3.0859,
+   "depth": 1.75,
+   "height": 2.8333,
+   "sinks": 1,
+   "source": "Final PDF outline drawn 21.8\" deep; depth set to 21\" per owner"
+  },
+  {
+   "id": "V02",
+   "kind": "vanity",
+   "wall": "W028",
+   "side": "right",
+   "offset": 33.8322,
+   "width": 9.9288,
+   "depth": 1.75,
+   "height": 2.8333,
+   "sinks": 2,
+   "source": "Final PDF outline drawn 22.0\" deep; depth set to 21\" per owner"
+  },
+  {
+   "id": "V03",
+   "kind": "vanity",
+   "wall": "W031",
+   "side": "left",
+   "offset": 4.4915,
+   "width": 8.6597,
+   "depth": 1.75,
+   "height": 2.8333,
+   "sinks": 2,
+   "source": "Final PDF outline drawn 22.1\" deep; depth set to 21\" per owner"
+  }
+ ],
  "solids": [
   {
    "id": "S01",
@@ -1684,6 +1722,7 @@ const PLAN = {
   "A 4.2\" post at (283,185) pt is absorbed into the adjoining wall.",
   "A 3.9\" post at (507,462) pt is absorbed into the adjoining wall.",
   "A 4.2\" post at (239,187) pt is absorbed into the adjoining wall.",
+  "Bathroom vanities: 3 found. Depth 21\" per owner (drawings show about 22\"); height not measured, assumed 34\".",
   "Opening O040 on W047 trimmed from 11′-11 1/8″ to 11′-9 1/16″ so it stops at the neighbouring wall's face."
  ]
 };

@@ -209,6 +209,17 @@
     return p;
   }
 
+  /**
+   * Fixture (e.g. a vanity) against a wall face: back edge on the face at offset ± width/2,
+   * front edge `depth` into the room. side 'left' is the −n face (left of a→b), 'right' the +n face.
+   */
+  function fixtureFootprint(w, fx) {
+    const f = frame(w), sg = fx.side === 'left' ? -1 : 1;
+    const nrm = mul(f.n, sg), base = add(w.a, mul(nrm, f.h));
+    const p0 = add(base, mul(f.u, fx.offset - fx.width / 2)), p1 = add(base, mul(f.u, fx.offset + fx.width / 2));
+    return [p0, p1, add(p1, mul(nrm, fx.depth)), add(p0, mul(nrm, fx.depth))];
+  }
+
   // ---------------------------------------------------------------- derived values
   function wallHeights(plan) {
     const def = plan.defaults.wallHeight;
@@ -280,6 +291,22 @@
       for (let k = 1; k < list.length; k++)
         if (list[k][0] < list[k - 1][1] - OPEN_TOL) errors.push(`Openings ${list[k - 1][2]} and ${list[k][2]} overlap on wall ${wid}`);
     });
+    const fids = new Set();
+    (plan.fixtures || []).forEach(fx => {
+      if (fids.has(fx.id)) errors.push(`Duplicate fixture id ${fx.id}`); fids.add(fx.id);
+      const i = byWall.get(fx.wall);
+      if (i === undefined) { errors.push(`Fixture ${fx.id}: wall ${fx.wall} does not exist`); return; }
+      if (![fx.offset, fx.width, fx.depth, fx.height].every(num)) { errors.push(`Fixture ${fx.id}: offset, width, depth and height must be numbers`); return; }
+      if (!(fx.width > 0.1)) errors.push(`Fixture ${fx.id}: width must be more than 0`);
+      if (!(fx.depth > 0.1 && fx.depth < 6)) errors.push(`Fixture ${fx.id}: depth ${formatFtIn(fx.depth)} is out of range`);
+      if (!(fx.height > 0.1 && fx.height < H[i])) errors.push(`Fixture ${fx.id}: height ${formatFtIn(fx.height)} is out of range`);
+      if (fx.side !== 'left' && fx.side !== 'right') errors.push(`Fixture ${fx.id}: side must be "left" or "right"`);
+      const face = fx.side === 'left' ? J[i].sM : J[i].sP, s0 = fx.offset - fx.width / 2, s1 = fx.offset + fx.width / 2;
+      if (s0 < face[0] - OPEN_TOL || s1 > face[1] + OPEN_TOL)
+        errors.push(`Fixture ${fx.id} (${formatFtIn(fx.width)} wide) runs past the ${fx.side} face of wall ${fx.wall}, which runs ${formatFtIn(face[0])} to ${formatFtIn(face[1])}`);
+      for (const o of plan.openings) if (o.wall === fx.wall && Math.min(s1, o.offset + o.width / 2) - Math.max(s0, o.offset - o.width / 2) > OPEN_TOL && (o.sill || 0) < fx.height)
+        warnings.push(`Fixture ${fx.id} sits in front of opening ${o.id}`);
+    });
     // crossing walls (would overlap in 3D)
     for (let i = 0; i < plan.walls.length; i++) for (let j = i + 1; j < plan.walls.length; j++) {
       const a = plan.walls[i], b = plan.walls[j];
@@ -305,6 +332,8 @@
           warnings.push(`${it.name} is outside the house footprint`);
         else if (it.shape !== 'rug' && fp.some(f => polygonsOverlap(rect, f)))
           warnings.push(`${it.name} overlaps a wall`);
+        else if (it.shape !== 'rug' && (plan.fixtures || []).some(fx => { const w = plan.walls.find(x => x.id === fx.wall); return w && polygonsOverlap(rect, fixtureFootprint(w, fx)); }))
+          warnings.push(`${it.name} overlaps a bathroom vanity`);
       }
     }
     return { errors, warnings };
@@ -381,7 +410,7 @@
     const v = validate(plan);
     if (v.errors.length) { const e = new Error('Plan has errors:\n' + v.errors.join('\n')); e.validation = v; throw e; }
     const J = analyzeJoins(plan.walls), H = wallHeights(plan);
-    const wallsM = new MeshBuf(), glassM = new MeshBuf(), doorsM = new MeshBuf(), floorsM = new MeshBuf(), ceilM = new MeshBuf();
+    const wallsM = new MeshBuf(), glassM = new MeshBuf(), doorsM = new MeshBuf(), floorsM = new MeshBuf(), ceilM = new MeshBuf(), fixM = new MeshBuf();
     floorsM.col = [];
     const openingsBy = new Map();
     plan.openings.forEach(o => { if (!openingsBy.has(o.wall)) openingsBy.set(o.wall, []); openingsBy.get(o.wall).push(o); });
@@ -487,6 +516,20 @@
       const piece = footprintSlab(w, J[i], footprint(w, J[i]), sp.s0, sp.s1);
       if (piece.length >= 3) colliders.push({ poly: piece, kind: 'glass', id: sp.id });
     }
+    // fixtures (vanities): cabinet boxes against their wall, plus colliders
+    const fixtureInfo = [];
+    for (const fx of plan.fixtures || []) {
+      const w = plan.walls.find(x => x.id === fx.wall), poly = fixtureFootprint(w, fx), hgt = fx.height;
+      fixM.flat(poly, hgt, true);
+      for (let k = 0; k < 4; k++) {
+        const a = poly[k], b = poly[(k + 1) % 4], ed = sub(b, a);
+        let nn = [ed[1], -ed[0]]; const L = Math.hypot(nn[0], nn[1]) || 1; nn = [nn[0] / L, nn[1] / L];
+        const mid = mul(add(a, b), 0.5); if (pointInPolygon(add(mid, mul(nn, 0.01)), poly)) nn = mul(nn, -1);
+        fixM.quad(X(a, 0), X(b, 0), X(b, hgt), X(a, hgt), [nn[0], 0, nn[1]]);
+      }
+      colliders.push({ poly, kind: 'fixture', id: fx.id });
+      fixtureInfo.push({ id: fx.id, wall: fx.wall, kind: fx.kind, footprint: poly, depth: dist(poly[0], poly[3]), width: dist(poly[0], poly[1]), height: hgt });
+    }
     // floors and ceilings per room
     const roomFloorArea = {}, roomCeilingArea = {};
     for (const r of plan.rooms) {
@@ -500,11 +543,11 @@
     }
     let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
     for (const w of plan.walls) for (const p of [w.a, w.b]) { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }
-    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out() };
+    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out() };
     return {
-      meshes, walls: wallInfo, openings: openInfo, roomFloorArea, roomCeilingArea, colliders,
+      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, roomFloorArea, roomCeilingArea, colliders,
       warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H),
-      stats: { walls: wallInfo.length, openings: openInfo.length,
+      stats: { walls: wallInfo.length, openings: openInfo.length, fixtures: fixtureInfo.length,
                triangles: Object.values(meshes).reduce((s, m) => s + m.indices.length / 3, 0) },
     };
   }
@@ -588,7 +631,7 @@
 
   return {
     UNIT, formatFtIn, parseLength, polygonArea, pointInPolygon, polygonsOverlap, triangulate,
-    frame, analyzeJoins, footprint, wallHeights, openingSpan, isPassable,
+    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, openingSpan, isPassable,
     validate, buildScene, furnitureRect, furnitureColliders, moveCircle, circleHits, nearestWallFace,
   };
 });
