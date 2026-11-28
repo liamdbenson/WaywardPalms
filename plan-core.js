@@ -267,6 +267,30 @@
     runs.push({ s0: curS, s1, room: curR });
     return runs.filter(r => r.s1 - r.s0 > 1e-4).map(r => ({ ...r, paint: paintFor(plan, r.room, nrm) }));
   }
+  // ---------------------------------------------------------------- floor tile
+  /** The floor finish for a room id, or null (untiled: garage, stairs, outside). */
+  function floorFor(plan, roomId) {
+    const fl = plan.finishes && plan.finishes.floor;
+    if (!fl || !roomId || (fl.exceptRooms || []).includes(roomId)) return null;
+    return (plan.floorings || {})[fl.material] ? fl.material : null;
+  }
+  /** Plank coordinates: u counts plank widths across, v plank lengths along the long axis. */
+  function plankUV(plan) {
+    const fl = plan.finishes.floor, m = plan.floorings[fl.material], o = fl.origin || [0, 0];
+    const ns = fl.lengthAxis !== 'east-west';
+    return p => ns ? [(p[0] - o[0]) / m.width, (p[1] - o[1]) / m.length] : [(p[1] - o[1]) / m.width, (p[0] - o[0]) / m.length];
+  }
+  /** Area to tile and a box count. Areas are stud-to-stud (no drywall), so slightly generous. */
+  function floorTakeoff(plan, waste = 0.10) {
+    const fl = plan.finishes && plan.finishes.floor; if (!fl || !plan.floorings || !plan.floorings[fl.material]) return null;
+    const m = plan.floorings[fl.material];
+    let area = 0; const rooms = [];
+    for (const r of plan.rooms) if (floorFor(plan, r.id)) { const a = Math.abs(polygonArea(r.polygon)); area += a; rooms.push(r.id); }
+    const plank = m.width * m.length;
+    return { material: fl.material, area, rooms, waste, planks: Math.ceil(area * (1 + waste) / plank),
+             boxes: Math.ceil(area * (1 + waste) / m.sqftPerBox), plankArea: plank };
+  }
+
   /** Every painted wall-face run in plan coordinates, for the 2D overlay and paint take-offs. */
   function paintLayout(plan) {
     const J = analyzeJoins(plan.walls), out = [];
@@ -380,6 +404,14 @@
         if (r.wall && !FACE_INTO_ROOM[r.wall]) errors.push(`finishes.rules[${k}]: wall must be north, south, east or west`);
       });
       for (const [id, p] of Object.entries(paints)) if (!hexRgb(p.hex)) errors.push(`Paint ${id}: hex "${p.hex}" is not #RRGGBB`);
+      const fl = plan.finishes.floor;
+      if (fl) {
+        const m = (plan.floorings || {})[fl.material];
+        if (!m) errors.push(`finishes.floor: material ${fl.material} is not in plan.floorings`);
+        else if (!(m.width > 0 && m.length > 0)) errors.push(`Flooring ${fl.material}: width and length must be more than 0`);
+        if (fl.lengthAxis && !['north-south', 'east-west'].includes(fl.lengthAxis)) errors.push('finishes.floor.lengthAxis must be "north-south" or "east-west"');
+        for (const id of fl.exceptRooms || []) if (!rooms.has(id)) errors.push(`finishes.floor.exceptRooms: room ${id} does not exist`);
+      }
     }
     // crossing walls (would overlap in 3D)
     for (let i = 0; i < plan.walls.length; i++) for (let j = i + 1; j < plan.walls.length; j++) {
@@ -439,6 +471,7 @@
     for (const p of poly2) {
       this.pos.push(p[0], y, p[1]); this.nrm.push(0, up ? 1 : -1, 0);
       if (this.col) { const k = color || this.base; this.col.push(k[0], k[1], k[2]); }
+      if (this.uv) { const t = this.uvAt(p); this.uv.push(t[0], t[1]); }
     }
     let area = 0;
     for (const [i, j, k] of tris) {
@@ -464,7 +497,8 @@
   };
   MeshBuf.prototype.out = function () {
     return { positions: new Float32Array(this.pos), normals: new Float32Array(this.nrm),
-             indices: new Uint32Array(this.idx), colors: this.col ? new Float32Array(this.col) : null };
+             indices: new Uint32Array(this.idx), colors: this.col ? new Float32Array(this.col) : null,
+             uvs: this.uv ? new Float32Array(this.uv) : null };
   };
 
   const FLOOR_TONES = { garage: [0.62, 0.62, 0.6], bath: [0.86, 0.87, 0.86], closet: [0.74, 0.66, 0.55], default: [0.78, 0.67, 0.52] };
@@ -487,6 +521,10 @@
     const J = analyzeJoins(plan.walls), H = wallHeights(plan);
     const wallsM = new MeshBuf(), glassM = new MeshBuf(), doorsM = new MeshBuf(), floorsM = new MeshBuf(), ceilM = new MeshBuf(), fixM = new MeshBuf();
     floorsM.col = [];
+    const tileM = new MeshBuf();                       // tiled floors carry plank UVs instead of colour
+    const tiled = !!(plan.finishes && plan.finishes.floor && plan.floorings && plan.floorings[plan.finishes.floor.material]);
+    if (tiled) { tileM.uv = []; tileM.uvAt = plankUV(plan); }
+    const floorFill = (poly, roomIds, tone) => (tiled && roomIds.some(id => floorFor(plan, id)) ? tileM.flat(poly, 0, true) : floorsM.flat(poly, 0, true, tone));
     // Walls carry per-vertex paint colour. Tops, reveals and end caps take the house colour.
     const houseRgb = paintRgb(plan, plan.finishes && plan.finishes.interiorWalls, 'interior');
     wallsM.col = []; wallsM.base = houseRgb;
@@ -582,9 +620,10 @@
         const c = add(w.a, mul(f.u, sp.o.offset));
         openInfo.push({ id: sp.o.id, wall: w.id, kind: sp.o.kind, center: c, s0: sp.s0, s1: sp.s1, z0: sp.z0, z1: sp.z1,
                         passable: isPassable(sp.o, Hi), jambs: [add(w.a, mul(f.u, sp.s0)), add(w.a, mul(f.u, sp.s1))] });
-        if (sp.z0 <= 1e-4) {          // threshold floor under walk-through openings
+        if (sp.z0 <= 1e-4) {          // threshold floor under walk-through openings: tiled if either side is
           const slab = footprintSlab(w, Ji, fp, sp.s0, sp.s1);
-          if (slab.length >= 3) floorsM.flat(slab, 0, true, FLOOR_TONES.default);
+          const sides = [1, -1].map(sg => roomAt(plan, add(c, mul(f.n, sg * (f.h + 0.3)))));
+          if (slab.length >= 3) floorFill(slab, sides, FLOOR_TONES.default);
         }
       }
     });
@@ -624,7 +663,7 @@
     // floors and ceilings per room
     const roomFloorArea = {}, roomCeilingArea = {};
     for (const r of plan.rooms) {
-      roomFloorArea[r.id] = floorsM.flat(r.polygon, 0, true, floorTone(r));
+      roomFloorArea[r.id] = floorFill(r.polygon, [r.id], floorTone(r));
       roomCeilingArea[r.id] = ceilM.flat(r.polygon, r.ceiling || plan.defaults.wallHeight, false);
     }
     for (const c of colliders) {
@@ -634,9 +673,9 @@
     }
     let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
     for (const w of plan.walls) for (const p of [w.a, w.b]) { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }
-    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out() };
+    const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out(), tile: tileM.out() };
     return {
-      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, roomFloorArea, roomCeilingArea, colliders,
+      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, floorTakeoff: floorTakeoff(plan), roomFloorArea, roomCeilingArea, colliders,
       warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H),
       stats: { walls: wallInfo.length, openings: openInfo.length, fixtures: fixtureInfo.length,
                triangles: Object.values(meshes).reduce((s, m) => s + m.indices.length / 3, 0) },
@@ -722,7 +761,7 @@
 
   return {
     UNIT, formatFtIn, parseLength, polygonArea, pointInPolygon, polygonsOverlap, triangulate,
-    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, paintFor, paintLayout, faceRuns, hexRgb, openingSpan, isPassable,
+    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, paintFor, paintLayout, faceRuns, hexRgb, floorFor, floorTakeoff, plankUV, openingSpan, isPassable,
     validate, buildScene, furnitureRect, furnitureColliders, moveCircle, circleHits, nearestWallFace,
   };
 });

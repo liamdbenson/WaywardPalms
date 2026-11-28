@@ -181,6 +181,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
       <label class="toggle"><input type="checkbox" id="tg-rooms" checked> Room names</label>
       <label class="toggle"><input type="checkbox" id="tg-labels" checked> Furniture labels</label>
       <label class="toggle"><input type="checkbox" id="tg-snap" checked> Snap</label>
+      <label class="toggle" title="Show the floor tile layout"><input type="checkbox" id="tg-tile"> Floor tile</label>
       <label class="toggle" title="Colour each wall face with its paint"><input type="checkbox" id="tg-paint"> Paint</label>
       <label class="toggle" title="Outline the wall and opening data the 3D view is built from"><input type="checkbox" id="tg-model"> Wall model</label>
       </span>
@@ -252,6 +253,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
 <!--/DRAWING:FLOOR-->
         </g>
         <rect id="grid" x="60" y="100" width="700" height="820" fill="url(#gridpat)" clip-path="url(#floorclip)" pointer-events="none"/>
+        <g id="tile" pointer-events="none"></g>
         <g id="rooms"></g>
         <g id="plan" pointer-events="none">
 <!--DRAWING:PLAN-->
@@ -968,7 +970,7 @@ const sampleItems = () => SAMPLE.map(a => mk(...a));
 let items = [];
 let selId = null;
 let hist = [], fut = [];
-const prefs = { grid: true, rooms: true, labels: true, snap: true, model: false, paint: false };
+const prefs = { grid: true, rooms: true, labels: true, snap: true, model: false, paint: false, tile: false };
 let view3d = false, addPointFn = null;
 const listeners = new Set();
 const emit = kind => listeners.forEach(fn => { try { fn(kind); } catch (e) { console.error(e); } });
@@ -1110,6 +1112,23 @@ function renderRooms() {
     const area = sf ? `<text class="room-sf" x="${x}" y="${(y + fs * 1.2).toFixed(2)}" font-size="${(fs * .8).toFixed(2)}">${n === 12 || n === 19 || n === 21 ? '~' : ''}${sf} SF</text>` : '';
     return label + area;
   }).join('');
+}
+// Floor tile: the plank layout from the plan data, clipped to the tiled rooms.
+function renderTile() {
+  const plan = window.WP_ACTIVE_PLAN, g = $('tile');
+  const fl = plan && plan.finishes && plan.finishes.floor, m = fl && plan.floorings && plan.floorings[fl.material];
+  if (!prefs.tile || !m || !window.PlanCore) { g.innerHTML = ''; return; }
+  const st = fl.stagger == null ? 1 / 3 : fl.stagger, cols = st > 0 ? Math.max(1, Math.round(1 / st)) : 1;
+  const W = m.width * PT, L = m.length * PT, ns = fl.lengthAxis !== 'east-west', o = fl.origin || [0, 0];
+  let cells = '';
+  for (let i = 0; i < cols; i++) {
+    const off = (i * st * L) % L;
+    for (const y0 of [off - L, off]) cells += ns ? `<rect x="${i * W}" y="${y0}" width="${W}" height="${L}"/>` : `<rect x="${y0}" y="${i * W}" width="${L}" height="${W}"/>`;
+  }
+  const pw = ns ? cols * W : L, ph = ns ? L : cols * W;
+  g.innerHTML = `<defs><pattern id="tilepat" patternUnits="userSpaceOnUse" x="${O.x + o[0] * PT}" y="${O.y + o[1] * PT}" width="${pw}" height="${ph}">
+      <g style="fill:${m.hex};fill-opacity:.28;stroke:var(--line);stroke-width:.18">${cells}</g></pattern></defs>` +
+    plan.rooms.filter(r => PlanCore.floorFor(plan, r.id)).map(r => `<polygon points="${r.polygon.map(p => `${(O.x + p[0] * PT).toFixed(2)},${(O.y + p[1] * PT).toFixed(2)}`).join(' ')}" fill="url(#tilepat)"/>`).join('');
 }
 // Paint: a band along each wall face, coloured by the paint for the room it faces.
 function renderPaint() {
@@ -1458,6 +1477,7 @@ tg('tg-labels', 'labels', render);
 tg('tg-snap', 'snap', () => {});
 tg('tg-model', 'model', renderModel);
 tg('tg-paint', 'paint', renderPaint);
+tg('tg-tile', 'tile', renderTile);
 const pop = $('reset-pop'), rb = $('reset-btn');
 const closePop = () => { pop.hidden = true; rb.setAttribute('aria-expanded', 'false'); };
 rb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; rb.setAttribute('aria-expanded', String(!pop.hidden)); };
@@ -1469,8 +1489,8 @@ $('reset-clear').onclick = () => { checkpoint(); items = []; selId = null; close
 // ---- Boot ----
 load();
 $('grid').style.display = prefs.grid ? '' : 'none';
-['tg-grid', 'tg-rooms', 'tg-labels', 'tg-snap', 'tg-model', 'tg-paint'].forEach(id => { $(id).checked = !!prefs[{ 'tg-grid': 'grid', 'tg-rooms': 'rooms', 'tg-labels': 'labels', 'tg-snap': 'snap', 'tg-model': 'model', 'tg-paint': 'paint' }[id]]; });
-renderRooms(); render(); renderInspector(); renderPaint(); renderFixtures(); renderModel();
+['tg-grid', 'tg-rooms', 'tg-labels', 'tg-snap', 'tg-model', 'tg-paint', 'tg-tile'].forEach(id => { $(id).checked = !!prefs[{ 'tg-grid': 'grid', 'tg-rooms': 'rooms', 'tg-labels': 'labels', 'tg-snap': 'snap', 'tg-model': 'model', 'tg-paint': 'paint', 'tg-tile': 'tile' }[id]]; });
+renderRooms(); render(); renderInspector(); renderTile(); renderPaint(); renderFixtures(); renderModel();
 $('plan-edited').hidden = activePlan === window.WP_PLAN;
 
 // ---- 2D / 3D view switch and the API the 3D view uses ----
@@ -1508,7 +1528,7 @@ window.WPPlanner = {
     try { p === window.WP_PLAN ? localStorage.removeItem(PLAN_KEY) : localStorage.setItem(PLAN_KEY, JSON.stringify(p)); } catch (e) {}
     $('plan-edited').hidden = p === window.WP_PLAN;
     if (p !== window.WP_PLAN && !prefs.model) { prefs.model = true; $('tg-model').checked = true; save(); }
-    renderPaint(); renderFixtures(); renderModel();
+    renderTile(); renderPaint(); renderFixtures(); renderModel();
   },
   setView: switchView,
 };

@@ -35,6 +35,21 @@ const PLAN = {
    "lrv": 6
   }
  },
+ "floorings": {
+  "TESORO-TRUNK-NATURAL": {
+   "name": "Trunk Natural",
+   "brand": "Tesoro",
+   "sku": "PRSTRNKNAT948",
+   "material": "pressed matte porcelain, wood look",
+   "width": 0.75,
+   "length": 4,
+   "thicknessMm": 9.5,
+   "piecesPerBox": 5,
+   "sqftPerBox": 14.85,
+   "hex": "#B39272",
+   "hexNote": "approximate stand-in colour"
+  }
+ },
  "finishes": {
   "note": "Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). Later rules win. Exterior faces, ceilings, trim and doors are not specified.",
   "interiorWalls": "SW7508",
@@ -55,7 +70,18 @@ const PLAN = {
     "paint": "SW6209",
     "note": "Dining Room north wall"
    }
-  ]
+  ],
+  "floor": {
+   "material": "TESORO-TRUNK-NATURAL",
+   "lengthAxis": "north-south",
+   "origin": [0, 0],
+   "stagger": 0.3333333333333333,
+   "exceptRooms": [
+    "R16",
+    "R18"
+   ],
+   "note": "Plank long edges run north-south. Layout starts at the NW exterior corner with 1/3 offset courses (assumed). Stairs and garage are left out (assumed)."
+  }
  },
  "walls": [
   {

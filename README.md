@@ -30,7 +30,9 @@ openings[]  { id, wall, kind, offset, width, height, sill, style?, leaves?, hing
 fixtures[]  { id, kind:"vanity", wall, side, offset, width, depth, height, sinks, source }
 rooms[]     { id, num, name, polygon:[[x,y]...], keyArea, ceiling }
 paints      { SW7508: { name, brand, code, hex, lrv }, ... }
-finishes    { interiorWalls: paintId, rules: [{ room, wall?, paint }] }
+floorings   { TESORO-TRUNK-NATURAL: { brand, name, sku, width, length, piecesPerBox, sqftPerBox, hex } }
+finishes    { interiorWalls: paintId, rules: [{ room, wall?, paint }],
+              floor: { material, lengthAxis, origin, stagger, exceptRooms } }
 solids[]    { id, polygon, height }     fireplace mass and a chase: full-height blocks
 defaults    { wallHeight, eyeHeight, ... }
 assumptions[]  every place the extractor had to guess
@@ -60,6 +62,16 @@ the last matching rule wins. The 3D walls are coloured from these rules. In 2D, 
 **Paint** to band each wall face in its colour. The 3D **Paint** panel lists each colour
 with an approximate wall area (one coat, openings excluded). Screen colours use the published
 hex values and are approximate. Ceilings, trim, doors and the exterior are not specified.
+
+## Floor tile
+
+Every room except the Stairs and Garage gets **Tesoro Trunk Natural** (SKU PRSTRNKNAT948), a
+9″ × 48″ wood-look porcelain plank, with the long edges running **north–south**.
+`finishes.floor` holds the material, `lengthAxis`, the layout `origin` (the NW exterior
+corner, assumed) and the course offset (`stagger`, ⅓ of a plank, assumed). The 3D floors
+draw the planks from those values. In 2D, turn on **Floor tile** to see the layout. The 3D
+**Finishes** panel gives the area (stud to stud, so slightly generous) and a plank and box
+count with 10% waste. The plank colour is a stand-in.
 
 ## Changing a measurement
 

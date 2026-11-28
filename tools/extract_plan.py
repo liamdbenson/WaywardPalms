@@ -49,6 +49,13 @@ PAINTS = {
     'SW7508': dict(name='Tavern Taupe', brand='Sherwin-Williams', code='SW 7508', hex='#9C8A79', lrv=27),
     'SW6209': dict(name='Ripe Olive', brand='Sherwin-Williams', code='SW 6209', hex='#44483D', lrv=6),
 }
+# Owner's floor tile. Sizes in feet; colour is a stand-in (the listings show no swatch).
+FLOORINGS = {
+    'TESORO-TRUNK-NATURAL': dict(name='Trunk Natural', brand='Tesoro', sku='PRSTRNKNAT948',
+                                 material='pressed matte porcelain, wood look', width=0.75, length=4.0,
+                                 thicknessMm=9.5, piecesPerBox=5, sqftPerBox=14.85, hex='#B39272',
+                                 hexNote='approximate stand-in colour'),
+}
 FINISHES = dict(
     note='Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then '
          'overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). '
@@ -59,6 +66,10 @@ FINISHES = dict(
         dict(room='R13', paint='SW6209', note='Left Hall Bathroom'),
         dict(room='R06', wall='north', paint='SW6209', note='Dining Room north wall'),
     ],
+    floor=dict(material='TESORO-TRUNK-NATURAL', lengthAxis='north-south', origin=[0, 0], stagger=1/3,
+               exceptRooms=['R16', 'R18'],
+               note='Plank long edges run north-south. Layout starts at the NW exterior corner with 1/3 '
+                    'offset courses (assumed). Stairs and garage are left out (assumed).'),
 )
 DEFAULTS = dict(wallHeight=10.0, interiorDoorHeight=82/12, exteriorDoorHeight=8.0,
                 windowHead=8.0, garageDoorHeight=7.0, passthroughHead=8.0)
@@ -713,7 +724,7 @@ def main(final_pdf, measured_pdf):
         drawing=dict(ptPerFoot=PT, originPt=list(O), note='2D drawing is the Final PDF at 1/8" = 1\'-0" (9 pt = 1 ft).'),
         defaults=dict(wallHeight=DEFAULTS['wallHeight'], eyeHeight=5+7/12, wallThicknessInterior=ft(2.91/PT),
                       wallThicknessExterior=ft(3.135/PT)),
-        paints=PAINTS, finishes=FINISHES,
+        paints=PAINTS, floorings=FLOORINGS, finishes=FINISHES,
         walls=out_walls, openings=out_open, fixtures=fixtures,
         solids=[dict(id=f'S{i+1:02d}', polygon=s, height=None, note='fireplace mass' if i == 0 else 'wall chase')
                 for i, s in enumerate(solids)],

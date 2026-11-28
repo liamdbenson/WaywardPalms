@@ -78,7 +78,7 @@
         <label class="lbl" for="v3-eye">Eye height</label><input type="number" id="v3-eye" step="1" min="36" max="84"><span class="lbl">in</span>
       </div>
       <details class="v3-edit" id="v3-paint">
-        <summary>Paint</summary>
+        <summary>Finishes</summary>
         <div class="body" id="v3-paint-body"></div>
       </details>
       <details class="v3-edit" id="v3-edit">
@@ -119,6 +119,7 @@
     mats.glass = new T.MeshPhongMaterial({ color: 0x9cc6e4, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false, shininess: 80 });
     mats.door = new T.MeshLambertMaterial({ color: 0xa98461 });
     mats.fixture = new T.MeshLambertMaterial({ color: 0xbfb6a8 });
+    mats.tile = new T.MeshLambertMaterial({ color: 0xffffff });
     mats.furn = {};
     for (const [k, c] of Object.entries(FURN_COLORS)) {
       mats.furn[k] = new T.MeshLambertMaterial({ color: c });
@@ -154,6 +155,7 @@
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(m.positions, 3));
     g.setAttribute('normal', new T.BufferAttribute(m.normals, 3));
+    if (m.uvs) g.setAttribute('uv', new T.BufferAttribute(m.uvs, 2));
     if (m.colors) {                                   // tones are authored in sRGB; lighting works in linear
       const c = new Float32Array(m.colors.length);
       for (let i = 0; i < c.length; i++) c[i] = Math.pow(m.colors[i], 2.2);
@@ -180,6 +182,7 @@
     meshes.doors = add(out.meshes.doors, mats.door, 'doors');
     meshes.glass = add(out.meshes.glass, mats.glass, 'glass'); meshes.glass.renderOrder = 2;
     meshes.fixtures = add(out.meshes.fixtures, mats.fixture, 'fixtures');
+    if (out.meshes.tile.indices.length) { mats.tile.map = plankTexture(); mats.tile.needsUpdate = true; meshes.tile = add(out.meshes.tile, mats.tile, 'tile'); }
     const b = out.bounds, span = Math.max(b[2] - b[0], b[3] - b[1]) * 3;
     ground.scale.set(span, span, 1); ground.position.x = (b[0] + b[2]) / 2; ground.position.z = (b[1] + b[3]) / 2;
     applyLook();
@@ -544,6 +547,47 @@
     $('v3-edit').addEventListener('toggle', () => { if ($('v3-edit').open) renderEditor(); });
   }
 
+  // ------------------------------------------------------------------ floor tile texture
+  /**
+   * One repeat of the plank layout, drawn from the flooring data: as many plank columns as
+   * it takes for the course offset to repeat, one plank length tall. UVs are in plank units.
+   */
+  let tileKey = '', tileTex = null;
+  function plankTexture() {
+    const fl = plan.finishes.floor, m = plan.floorings[fl.material];
+    const stagger = fl.stagger == null ? 1 / 3 : fl.stagger;
+    const cols = stagger > 0 ? Math.max(1, Math.round(1 / stagger)) : 1;
+    const key = [m.hex, cols, stagger].join();
+    if (tileTex && key === tileKey) return tileTex;
+    const PW = 64, PL = 512, cv = document.createElement('canvas');
+    cv.width = PW * cols; cv.height = PL;
+    const g = cv.getContext('2d'), base = new T.Color(m.hex || '#b39272');
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const plankAt = (x, y0, h) => {
+      const c = base.clone().offsetHSL(0, (rnd() - 0.5) * 0.06, (rnd() - 0.5) * 0.08);
+      g.fillStyle = '#' + c.getHexString(); g.fillRect(x, y0, PW, h);
+      for (let k = 0; k < 14; k++) {                       // wood-look streaks along the plank
+        g.strokeStyle = `rgba(${rnd() < 0.5 ? '60,40,25' : '255,240,220'},${0.05 + rnd() * 0.08})`;
+        g.lineWidth = 1 + rnd() * 2; const xx = x + 3 + rnd() * (PW - 6);
+        g.beginPath(); g.moveTo(xx, y0); g.bezierCurveTo(xx + (rnd() - 0.5) * 8, y0 + h / 3, xx + (rnd() - 0.5) * 8, y0 + 2 * h / 3, xx + (rnd() - 0.5) * 6, y0 + h); g.stroke();
+      }
+    };
+    for (let i = 0; i < cols; i++) {
+      const off = Math.round(i * stagger * PL) % PL;
+      plankAt(i * PW, off - PL, PL); plankAt(i * PW, off, PL);
+      g.fillStyle = 'rgba(70,58,46,0.85)';                // grout: long edge and the end joint
+      g.fillRect(i * PW, 0, 2, PL); g.fillRect(i * PW, off - 1, PW, 2);
+    }
+    if (tileTex) tileTex.dispose();
+    tileTex = new T.CanvasTexture(cv);
+    tileTex.wrapS = tileTex.wrapT = T.RepeatWrapping;
+    tileTex.repeat.set(1 / cols, 1);
+    tileTex.encoding = T.sRGBEncoding;
+    tileTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tileKey = key;
+    return tileTex;
+  }
+
   // ------------------------------------------------------------------ paint legend
   function renderPaint() {
     const body = $('v3-paint-body'); if (!body) return;
@@ -560,7 +604,17 @@
         <div><b>${esc(p.name)}</b> · ${esc(p.brand)} ${esc(p.code)}
           <small>${esc(where(id))}</small>
           <small>About ${Math.round(area[id] || 0).toLocaleString()} sq ft of wall face, openings excluded (one coat)</small></div></div>`).join('') +
-      `<p class="empty" style="font-size:11px;margin:0">Screen colours are approximate; check a physical sample. Ceilings, trim, doors and the exterior are not specified. Change paints in plan-data.js (paints, finishes) or with Edit dimensions → Edit as JSON.</p>`;
+      floorHtml() +
+      `<p class="empty" style="font-size:11px;margin:0">Screen colours are approximate; check a physical sample. Ceilings, trim, doors and the exterior are not specified. Change finishes in plan-data.js (paints, floorings, finishes) or with Edit dimensions → Edit as JSON.</p>`;
+  }
+  function floorHtml() {
+    const fl = plan.finishes && plan.finishes.floor, m = fl && plan.floorings && plan.floorings[fl.material], t = built && built.floorTakeoff;
+    if (!m || !t) return '';
+    const skip = (fl.exceptRooms || []).map(id => (plan.rooms.find(r => r.id === id) || {}).name || id).join(' and ');
+    return `<div class="v3-paint-row"><span class="v3-chip" style="background:${esc(m.hex)}"></span>
+      <div><b>${esc(m.brand)} ${esc(m.name)}</b> · ${Core.formatFtIn(m.width)} × ${Core.formatFtIn(m.length)} ${esc(m.material)}
+        <small>Long edges run ${esc(fl.lengthAxis || 'north-south')} · every room${skip ? ' except ' + esc(skip) : ''}</small>
+        <small>${Math.round(t.area).toLocaleString()} sq ft (stud to stud) · with ${Math.round(t.waste * 100)}% waste: ${t.planks.toLocaleString()} planks, ${t.boxes} boxes of ${m.piecesPerBox} (${m.sqftPerBox} sq ft)</small></div></div>`;
   }
 
   // ------------------------------------------------------------------ edit dimensions

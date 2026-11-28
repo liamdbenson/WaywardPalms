@@ -61,7 +61,7 @@ test('every opening is cut through its wall: jambs at offset ± width/2, with he
   }
 });
 test('static geometry is merged into a handful of meshes', () => {
-  assert.strictEqual(Object.keys(S.meshes).length, 6);
+  assert.strictEqual(Object.keys(S.meshes).length, 7);
   for (const [k, m] of Object.entries(S.meshes)) {
     assert.strictEqual(m.positions.length, m.normals.length, k);
     for (const i of m.indices) assert.ok(i < m.positions.length / 3, k + ' index in range');
@@ -117,6 +117,20 @@ test('paint colours reach the 3D wall mesh', () => {
   const hex = h => Core.hexRgb(h).map(v => +v.toFixed(4)), seen = new Set();
   for (let i = 0; i < col.length; i += 3) seen.add([col[i], col[i + 1], col[i + 2]].map(v => +v.toFixed(4)).join());
   assert.ok(seen.has(hex(PLAN.paints.SW7508.hex).join()) && seen.has(hex(PLAN.paints.SW6209.hex).join()));
+});
+test('floor tile: Tesoro Trunk Natural 9" x 48", long edges north-south, in every room but stairs and garage', () => {
+  const fl = PLAN.finishes.floor, m = PLAN.floorings[fl.material];
+  assert.strictEqual(m.brand + ' ' + m.name, 'Tesoro Trunk Natural');
+  near(m.width * 12, 9, 1e-9, 'plank width'); near(m.length * 12, 48, 1e-9, 'plank length');
+  assert.strictEqual(fl.lengthAxis, 'north-south');
+  const names = PLAN.rooms.filter(r => !Core.floorFor(PLAN, r.id)).map(r => r.name).sort();
+  assert.deepStrictEqual(names, ['Garage', 'Stairs']);
+  // plank UVs: one v unit = 48" going south, one u unit = 9" going east
+  const uv = Core.plankUV(PLAN); const a = uv([10, 10]), b = uv([10.75, 14]);
+  near(b[0] - a[0], 1, 1e-9, 'one plank across'); near(b[1] - a[1], 1, 1e-9, 'one plank along');
+  const t = S.floorTakeoff, tiledArea = PLAN.rooms.filter(r => Core.floorFor(PLAN, r.id)).reduce((s, r) => s + Math.abs(Core.polygonArea(r.polygon)), 0);
+  near(t.area, tiledArea, 1e-6, 'takeoff area'); assert.strictEqual(t.boxes, Math.ceil(t.area * 1.1 / m.sqftPerBox));
+  assert.ok(S.meshes.tile.uvs.length / 2 === S.meshes.tile.positions.length / 3, 'every tiled vertex has a UV');
 });
 test('rejects a paint rule that names an unknown paint or room', () => {
   const p = clone(PLAN); p.finishes.rules.push({ room: 'R99', paint: 'SW0000' });
