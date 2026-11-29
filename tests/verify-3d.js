@@ -140,6 +140,20 @@ test('glass doors: room 2, room 11 to 12, and room 3 to outside', () => {
   assert.deepStrictEqual(glass, ['1-2', '11-12', '3-out'].sort());
   assert.ok(S.meshes.glass.indices.length > 0);
 });
+test('closets 24 and 25 have no doors: open, with the header kept', () => {
+  const room = q => { const r = PLAN.rooms.find(r => Core.pointInPolygon(q, r.polygon)); return r ? r.num : 'out'; };
+  const touches = (o, n) => { const w = PLAN.walls.find(x => x.id === o.wall), f = Core.frame(w), c = [w.a[0] + f.u[0] * o.offset, w.a[1] + f.u[1] * o.offset], k = f.h + 0.6;
+    return [room([c[0] + f.n[0] * k, c[1] + f.n[1] * k]), room([c[0] - f.n[0] * k, c[1] - f.n[1] * k])].includes(n); };
+  for (const n of [24, 25]) {
+    const ops = PLAN.openings.filter(o => touches(o, n) && o.sill === 0);
+    assert.strictEqual(ops.length, 1, `closet ${n} has one doorway`);
+    const o = ops[0];
+    assert.strictEqual(o.kind, 'open'); assert.strictEqual(o.doorRemoved, true);
+    assert.ok(o.height > 6 && o.height < 7, 'header kept at door height');
+    assert.ok(!o.swing && !o.hinge && !o.style);
+    const b = S.openings.find(x => x.id === o.id); assert.ok(b && b.passable, `${o.id} walkable`);
+  }
+});
 test('6" white baseboards: in finished rooms, not across doorways or behind vanities', () => {
   const bb = PLAN.finishes.baseboard;
   near(bb.height * 12, 6, 1e-9, 'height'); assert.strictEqual(bb.color.toUpperCase(), '#FFFFFF');

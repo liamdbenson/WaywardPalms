@@ -1118,30 +1118,24 @@ const PLAN = {
   {
    "id": "O043",
    "wall": "W051",
-   "kind": "door",
+   "kind": "open",
    "offset": 4.89,
    "width": 2.9618,
    "height": 6.8125,
    "sill": 0,
-   "style": "swing",
-   "leaves": 1,
-   "hinge": "end",
-   "swing": "left",
-   "source": "tag \"3'-2\" × 6'-9 3/4\"\""
+   "source": "tag \"3'-2\" × 6'-9 3/4\"\"; door removed per owner, opening and header kept",
+   "doorRemoved": true
   },
   {
    "id": "O044",
    "wall": "W052",
-   "kind": "door",
+   "kind": "open",
    "offset": 2.0655,
    "width": 2.9857,
    "height": 6.8229,
    "sill": 0,
-   "style": "swing",
-   "leaves": 1,
-   "hinge": "start",
-   "swing": "left",
-   "source": "tag \"3'-2 1/8\" × 6'-9 7/8\"\""
+   "source": "tag \"3'-2 1/8\" × 6'-9 7/8\"\"; door removed per owner, opening and header kept",
+   "doorRemoved": true
   },
   {
    "id": "O045",

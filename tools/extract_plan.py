@@ -58,6 +58,8 @@ FLOORINGS = {
 }
 # Owner: glass doors, named by the rooms each connects ('outside' for exterior; None = any).
 GLASS_DOORS = [('R02', None), ('R11', 'R12'), ('R03', 'outside')]
+# Owner: door leaves taken off these rooms' doors; the framed opening and its header stay.
+DOORS_REMOVED = ['R24', 'R25']
 FINISHES = dict(
     note='Wall paint by room face. interiorWalls applies to every wall face inside a room; each rule then '
          'overrides it for one room, or for one wall of a room (wall = the compass side of the room it bounds). '
@@ -721,7 +723,7 @@ def main(final_pdf, measured_pdf):
         notes.append(f'Bathroom vanities: {len(fixtures)} found. Depth 21" per owner (drawings show about 22"); '
                      f'height not measured, assumed {VANITY_HEIGHT*12:.0f}".')
 
-    # ---- owner's glass doors ----------------------------------------------------------
+    # ---- owner's glass doors and removed doors ----------------------------------------------------------
     wall_ft = {w['id']: w for w in out_walls}
     room_polys = [(r['id'], Polygon(r['polygon'])) for r in rooms]
     def room_of(q):
@@ -736,6 +738,11 @@ def main(final_pdf, measured_pdf):
         for r1, r2 in GLASS_DOORS:
             if r1 in sides and (r2 is None or (r2 in sides and r2 != r1)):
                 d['glass'] = True; d['source'] += '; glass door per owner'
+        if sides & set(DOORS_REMOVED):
+            d['kind'] = 'open'
+            for k in ('style', 'leaves', 'hinge', 'swing', 'glass'):
+                d.pop(k, None)
+            d['doorRemoved'] = True; d['source'] += '; door removed per owner, opening and header kept'
     data = dict(
         schema='wayward-palms-plan/1',
         units='ft',

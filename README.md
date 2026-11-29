@@ -35,6 +35,7 @@ finishes    { interiorWalls: paintId, rules: [{ room, wall?, paint }],
               baseboard: { height, thickness, color, exceptRooms },
               floor: { material, lengthAxis, origin, stagger, exceptRooms } }
 openings[].glass   true for glass doors (drawn as a framed glass leaf)
+openings[].doorRemoved  true where the owner took the door off (kind open, header kept)
 solids[]    { id, polygon, height }     fireplace mass and a chase: full-height blocks
 defaults    { wallHeight, eyeHeight, ... }
 assumptions[]  every place the extractor had to guess
@@ -75,7 +76,7 @@ draw the planks from those values. In 2D, turn on **Floor tile** to see the layo
 **Finishes** panel gives the area (stud to stud, so slightly generous) and a plank and box
 count with 10% waste. The plank colour is a stand-in.
 
-## Baseboards and glass doors
+## Baseboards, glass doors and removed doors
 
 **Baseboards** are 6″ white, on every wall face in the finished rooms (Stairs and Garage
 left out, as with the tile). They stop at any opening that reaches the floor and behind the
@@ -84,6 +85,11 @@ the run in linear feet. **Glass doors** are marked `"glass": true` on the openin
 O012 (Back Left Bedroom ↔ Closet 1, room 2), O020 (Left Hallway ↔ Kitchen), and O010 (Back
 Left Bedroom Bath ↔ outside). They are drawn as a narrow frame around a glass pane. Tick
 **Glass door** in Edit dimensions to change one.
+
+**Closet 3 (room 24) and Closet 2 (room 25) have no doors.** Their doorways, O044 and O043,
+are `open` openings with the header kept at the old door height and `"doorRemoved": true`.
+`tools/build_drawing.py` leaves the door leaf and swing arc out of the 2D drawing at any
+opening marked that way.
 
 ## Changing a measurement
 

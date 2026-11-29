@@ -9,7 +9,8 @@ their PDF paint order, so the Final PDF's corrections (floor-coloured and white 
 painted over old walls and door swings) still read correctly.
 The drawing is written between the <!--DRAWING:...--> markers in index.html.
 Fixture outlines that plan-data.js models (bathroom vanities) are left out: the app draws
-those from the data, so 2D and 3D agree on their size. Run this after extract_plan.py.
+those from the data, so 2D and 3D agree on their size. Door leaves and swing arcs at openings
+marked "doorRemoved" in plan-data.js are left out too. Run this after extract_plan.py.
 """
 import json, math
 import os, re, subprocess, sys, tempfile
@@ -58,12 +59,44 @@ def first_y(d, M):
     return M[1]*n[0]+M[3]*n[1]+M[5]
 
 
+def load_plan(html):
+    src = open(os.path.join(os.path.dirname(os.path.abspath(html)), 'plan-data.js')).read()
+    return json.loads(src[src.index('const PLAN = ')+13:src.index(';\nif (typeof module')])
+
+
+def removed_doors(html):
+    """(jamb points in PDF points, swing radius) for each opening whose door was taken off."""
+    plan = load_plan(html)
+    O, S = plan['drawing']['originPt'], plan['drawing']['ptPerFoot']
+    walls = {w['id']: w for w in plan['walls']}
+    out = []
+    for o in plan['openings']:
+        if not o.get('doorRemoved'):
+            continue
+        w = walls[o['wall']]; dx, dy = w['b'][0]-w['a'][0], w['b'][1]-w['a'][1]; L = math.hypot(dx, dy)
+        jambs = [(O[0]+(w['a'][0]+dx/L*s)*S, O[1]+(w['a'][1]+dy/L*s)*S) for s in (o['offset']-o['width']/2, o['offset']+o['width']/2)]
+        out.append((jambs, o['width']*S + 3))
+    return out
+
+
+def is_removed_door(pts, doors, fill, stroke):
+    """A door leaf or swing arc: an unfilled stroke starting or ending at a jamb of a removed
+    door and lying entirely within one leaf's reach of a jamb."""
+    if not stroke or stroke == 'none' or (fill and fill != 'none') or not pts:
+        return False
+    for jambs, R in doors:
+        if not any(math.dist(e, j) < 2.5 for e in (pts[0], pts[-1]) for j in jambs):
+            continue
+        if any(all(math.dist(q, j) <= R for q in pts) for j in jambs):
+            return True
+    return False
+
+
 def fixture_zones(html):
     """Vanity footprints from plan-data.js (next to index.html), in PDF points, made 3" deeper
     than modelled so the PDF's own (deeper) outline falls inside."""
     from shapely.geometry import Polygon
-    src = open(os.path.join(os.path.dirname(os.path.abspath(html)), 'plan-data.js')).read()
-    plan = json.loads(src[src.index('const PLAN = ')+13:src.index(';\nif (typeof module')])
+    plan = load_plan(html)
     O, S = plan['drawing']['originPt'], plan['drawing']['ptPerFoot']
     walls = {w['id']: w for w in plan['walls']}
     zones = []
@@ -86,9 +119,10 @@ def main(pdf, html):
     flat = flatten_svg(svg)
     from shapely.geometry import Point
     zones = fixture_zones(html)
+    doors = removed_doors(html)
     from geom_extract import path_points
     floor, plan, clip = [], [], []
-    dropped = 0
+    dropped = dropped_doors = 0
     seen_wall = False
     for d, st, M in flat:
         f, s = st.get('fill'), st.get('stroke')
@@ -102,6 +136,9 @@ def main(pdf, html):
             if long_edge and any(all(z.contains(Point(q)) for q in pts) for z in zones):
                 dropped += 1
                 continue
+        if doors and is_removed_door([q for sub in path_points(d, M) for q in sub], doors, f, s):
+            dropped_doors += 1
+            continue
         y = first_y(d, M)
         if y > 960 or y < 20:                                         # legend, title, logo
             continue
@@ -126,7 +163,8 @@ def main(pdf, html):
             sys.exit('marker DRAWING:%s not found in %s' % (key, html))
         src = pat.sub(lambda m: m.group(1) + '\n' + '\n'.join(body) + '\n' + m.group(2), src)
     open(html, 'w').write(src)
-    print('drawing: %d floor, %d plan paths (%d vanity outline paths replaced by plan-data fixtures)' % (len(floor), len(plan), dropped), file=sys.stderr)
+    print('drawing: %d floor, %d plan paths (%d vanity outline paths replaced by plan-data fixtures, '
+          '%d removed-door leaf/swing paths left out)' % (len(floor), len(plan), dropped, dropped_doors), file=sys.stderr)
 
 
 if __name__ == '__main__':
