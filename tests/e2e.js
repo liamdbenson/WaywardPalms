@@ -19,6 +19,10 @@ const assert = require('assert');
 
   await page.goto(url); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await page.reload();
   await page.waitForTimeout(500);
+  assert.strictEqual(await page.evaluate(() => WPPlanner.items().length), 0, 'a fresh planner has no furniture');
+  ok('a fresh planner starts with no furniture');
+  await page.click('#reset-btn'); await page.click('#reset-sample'); await page.waitForTimeout(200);
+  assert.ok(await page.evaluate(() => WPPlanner.items().length) > 0, 'example layout loads on request');
   await shot('01-2d.png');
   const plan = await page.evaluate(() => ({ walls: WP_PLAN.walls.length, openings: WP_PLAN.openings.length }));
 

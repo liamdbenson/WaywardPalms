@@ -192,7 +192,7 @@ button:focus-visible, input:focus-visible, .cat-btn:focus-visible { outline: 2px
         <div class="pop" id="reset-pop" hidden>
           <p>Choose how to reset. You can undo either one.</p>
           <div class="row">
-            <button class="btn primary" id="reset-sample">Restore starting layout</button>
+            <button class="btn primary" id="reset-sample">Load example layout</button>
             <button class="btn danger-fill" id="reset-clear">Remove all furniture</button>
             <button class="btn" id="reset-cancel">Cancel</button>
           </div>
@@ -942,7 +942,8 @@ const NAME_H = { 'Bookshelf': 6, 'Chest of drawers': 4.2, 'File cabinet': 2.4, '
 const heightOf = it => (it.h != null ? it.h : (NAME_H[it.name] ?? SHAPE_H[it.shape] ?? 2.5));
 const DEFAULT_COLOR = { bed:'slate', nightstand:'slate', sofa:'sage', chair:'sage', rug:'sand', table:'sand', round:'sand', console:'clay', shelf:'clay', desk:'plum', piano:'clay', bench:'sand', plant:'sage', box:'clay' };
 
-// Starting layout (feet from the exterior NW corner; x east, y south; rot in degrees)
+// Example layout, loaded only when asked for from Reset layout → Load example layout.
+// (Feet from the exterior NW corner; x east, y south; rot in degrees.) The planner starts empty.
 const SAMPLE = [
   ['rug','Rug 8×10',40.8,47.6,10,8,0],
   ['sofa','Sofa',40.8,52.0,7,3.17,0],
@@ -994,16 +995,26 @@ function load() {
     if (raw) {
       const data = JSON.parse(raw);
       if (Array.isArray(data.items)) {
-        items = data.items.filter(it => it && typeof it.x === 'number').map(it => ({ ...it, id: 'f' + (uid++) }));
+        let saved = data.items.filter(it => it && typeof it.x === 'number');
+        // Layouts saved before v2 were seeded with the example layout automatically. Drop any
+        // example piece still exactly where it was placed; pieces you added or moved stay.
+        if (!(data.v >= 2)) saved = saved.filter(it => !isUntouchedSample(it));
+        items = saved.map(it => ({ ...it, id: 'f' + (uid++) }));
         Object.assign(prefs, data.prefs || {});
         return;
       }
     }
   } catch (e) {}
-  items = sampleItems();
+  items = [];
+}
+function isUntouchedSample(it) {
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  return SAMPLE.some(([shape, name, x, y, w, d, rot]) => it.shape === shape && it.name === name &&
+    near(it.x, x) && near(it.y, y) && near(it.w, w) && near(it.d, d) && near(it.rot || 0, rot || 0) &&
+    (it.color || DEFAULT_COLOR[shape] || 'sage') === (DEFAULT_COLOR[shape] || 'sage'));
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ items, prefs })); } catch (e) {}
+  try { localStorage.setItem(KEY, JSON.stringify({ v: 2, items, prefs })); } catch (e) {}
 }
 function checkpoint() {
   hist.push(JSON.stringify(items));
@@ -1221,7 +1232,7 @@ function renderInspector() {
           <li>Hold <kbd>Alt</kbd> while dragging to skip snapping.</li>
         </ul>
       </div>
-      <p class="sample-note">Your layout saves in this browser automatically. The starting layout is an example arrangement; Reset layout brings it back.</p>`;
+      <p class="sample-note">Your layout saves in this browser automatically. It starts empty; Reset layout → Load example layout adds an example arrangement if you want one.</p>`;
     return;
   }
   const ft = v => Math.floor(Math.round(v * 12) / 12), inch = v => Math.round(v * 12) % 12;
