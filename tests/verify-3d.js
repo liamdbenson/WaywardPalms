@@ -45,7 +45,7 @@ test('every room floor in 3D has the room polygon area', () => {
   for (const r of PLAN.rooms) near(S.roomFloorArea[r.id], Math.abs(Core.polygonArea(r.polygon)), 1e-6, r.name);
 });
 test('room areas agree with the measured room key (within 6% or 2 SF, approximate rooms 12%)', () => {
-  const approx = new Set(['Kitchen', 'Foyer', 'Living Room', 'Right Front Bedroom']);
+  const approx = new Set(['Kitchen', 'Foyer', 'Living Room', 'Master Bedroom']);
   for (const r of PLAN.rooms) {
     if (!r.keyArea) continue;
     const a = Math.abs(Core.polygonArea(r.polygon)), tol = Math.max(2, (approx.has(r.name) ? 0.12 : 0.06) * r.keyArea);
@@ -153,6 +153,47 @@ test('closets 24 and 25 have no doors: open, with the header kept', () => {
     assert.ok(!o.swing && !o.hinge && !o.style);
     const b = S.openings.find(x => x.id === o.id); assert.ok(b && b.passable, `${o.id} walkable`);
   }
+});
+test('Nov 30 adjusted plan: every tagged opening is modelled at its measured width', () => {
+  const tags = ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13', 'D14', 'D15', 'D16', 'D17', 'D18', 'D19',
+    'D20', 'D21', 'D22', 'D23', 'D24', 'D25', 'D26', 'D27', 'D28', 'D29', 'WIN1', 'WIN5', 'WIN6', 'WIN7', 'WIN8', 'WIN9', 'WIN10',
+    'WIN11', 'WIN12', 'WIN13', 'WIN14', 'WIN15', 'WG1', 'WG2', 'OHD1', 'OHD2', 'OPEN1', 'OPEN3'];
+  for (const t of tags) {
+    const parts = PLAN.openings.filter(o => o.id === t || o.id.startsWith(t + '-P'));
+    assert.ok(parts.length, `opening ${t} is in the model`);
+    const m = parts[0].source.match(/tag "\S+\s+(\d+)'-(\d+)(?:\s+(\d+)\/(\d+))?"/);
+    const tagW = (+m[1] * 12 + +m[2] + (m[3] ? m[3] / m[4] : 0)) / 12, w = parts.reduce((t, o) => t + o.width, 0);
+    near(w, tagW, t === 'OPEN3' ? 0.12 : 0.02, t + ' width (door plus any side panels)');
+  }
+  near(PLAN.openings.find(o => o.id === 'OHD2').width * 12, 15 * 12 + 9 + 3 / 16, 0.1, 'OHD2');
+});
+test('garage: 2\'-3 9/16" below the house floor, 12\'-4 1/4" ceiling, 833 SF including the stairs', () => {
+  const g = PLAN.rooms.find(r => r.name === 'Garage'), st = PLAN.rooms.find(r => r.name === 'Stairs');
+  near(g.floor * 12, -(27 + 9 / 16), 1e-3, 'garage floor'); near(g.ceiling * 12, 12 * 12 + 4.25, 1e-3, 'garage ceiling');
+  near(Math.abs(Core.polygonArea(g.polygon)) + Math.abs(Core.polygonArea(st.polygon)), 833, 3, 'garage area');
+  near(Core.floorAt(PLAN, [10, 65]), g.floor, 1e-9, 'floorAt in the garage');
+  near(Core.floorAt(PLAN, [30, 30]), 0, 1e-9, 'floorAt in the kitchen');
+});
+test('garage doors, windows and side door sit on the garage floor; walls round the garage reach down to it', () => {
+  const g = PLAN.rooms.find(r => r.name === 'Garage');
+  for (const id of ['OHD1', 'OHD2', 'D29']) near(PLAN.openings.find(o => o.id === id).sill, g.floor, 1e-9, id + ' sill');
+  for (const id of ['WG1', 'WG2']) { const o = PLAN.openings.find(x => x.id === id); near(o.sill + o.height, g.floor + 8, 1e-3, id + ' head 8\' above the garage floor'); }
+  for (const id of ['OHD1', 'OHD2', 'D29', 'D23']) assert.ok(S.openings.find(o => o.id === id).passable, id + ' walkable');
+  const B = Core.wallBases(PLAN), wOHD = PLAN.walls.findIndex(w => w.id === PLAN.openings.find(o => o.id === 'OHD1').wall);
+  near(B[wOHD], g.floor, 1e-9, 'garage wall bottom');
+  assert.strictEqual(Core.validate(PLAN).errors.length, 0);
+});
+test('stairs: four risers climb from the garage floor to the landing at the laundry door', () => {
+  const st = PLAN.stairs[0], steps = Core.stairSteps(st);
+  near(st.risers.reduce((t, v) => t + v, 0) * 12, 27 + 9 / 16, 0.02, 'total rise');
+  assert.strictEqual(st.risers.length, 4); assert.strictEqual(steps.length, 4);
+  for (let k = 1; k < steps.length; k++) assert.ok(steps[k].z > steps[k - 1].z, 'each step higher');
+  near(steps[3].z, 0, 1e-9, 'landing at house level');
+  const land = steps[3].poly, c = [(land[0][0] + land[2][0]) / 2, (land[0][1] + land[2][1]) / 2];
+  near(Core.floorAt(PLAN, c), 0, 1e-9, 'floorAt on the landing');
+  const d23 = S.openings.find(o => o.id === 'D23');
+  assert.ok(Math.abs(d23.center[0] - Math.max(land[0][0], land[2][0])) < 0.3, 'landing meets the laundry door');
+  assert.ok(S.colliders.some(c => c.kind === 'rail'), 'a rail along the open side');
 });
 test('6" white baseboards: in finished rooms, not across doorways or behind vanities', () => {
   const bb = PLAN.finishes.baseboard;

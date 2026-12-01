@@ -187,6 +187,7 @@
     if (out.meshes.tile.indices.length) { mats.tile.map = plankTexture(); mats.tile.needsUpdate = true; meshes.tile = add(out.meshes.tile, mats.tile, 'tile'); }
     const b = out.bounds, span = Math.max(b[2] - b[0], b[3] - b[1]) * 3;
     ground.scale.set(span, span, 1); ground.position.x = (b[0] + b[2]) / 2; ground.position.z = (b[1] + b[3]) / 2;
+    ground.position.y = (plan.grade || 0) - 0.03;
     applyLook();
     syncFurniture();
     renderPaint();
@@ -222,7 +223,7 @@
       }
       const h = Math.max(0.02, API.heightOf(it));
       m.scale.set(it.w, h, it.d);
-      m.position.set(it.x, 0, it.y);                  // snapped to the floor: base at height 0
+      m.position.set(it.x, groundAt(it.x, it.y), it.y);   // stands on the floor under its centre (the garage is lower)
       m.rotation.y = -it.rot * Math.PI / 180;         // plan rotation (y south) -> rotation about +Y
       const c = FURN_COLORS[it.color] ? it.color : 'sage';
       m.material = mats.furn[c + (it.id === sel ? ':sel' : hitIds.has(it.id) ? ':hit' : '')];
@@ -244,12 +245,14 @@
   // ------------------------------------------------------------------ views
   let mode = 'over', active = false, dirty = true;
   const orbit = { tx: 30, tz: 40, r: 95, theta: Math.PI / 2, phi: 0.55 };
-  const avatar = { x: 0, y: 0, yaw: 0, pitch: 0 };
+  const avatar = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  const groundAt = (x, y) => Core.floorAt(plan, [x, y]);
+  const MAX_STEP = 0.8;          // ft: the walker climbs stairs but not a sudden 2' ledge
   const eyeH = () => (prefs.eye != null ? prefs.eye : plan.defaults.eyeHeight);
   const AV_R = 0.75;                       // walker radius (ft): fits a 1'-8" closet door
 
   function placeAvatarDefault() {
-    if (prefs.avatar) { Object.assign(avatar, prefs.avatar); return; }
+    if (prefs.avatar) { Object.assign(avatar, prefs.avatar); avatar.z = groundAt(avatar.x, avatar.y); return; }
     const foyer = plan.rooms.find(r => /foyer/i.test(r.name) && !/closet/i.test(r.name)) || plan.rooms[0];
     const c = centroid(foyer.polygon); avatar.x = c[0]; avatar.y = c[1]; avatar.yaw = 0; avatar.pitch = 0;
   }
@@ -270,7 +273,7 @@
       camera.lookAt(orbit.tx, 0, orbit.tz);
       camera.near = 0.5; camera.far = 1200;
     } else {
-      const e = eyeH();
+      const e = avatar.z + eyeH();
       camera.position.set(avatar.x, e, avatar.y);
       const cp = Math.cos(avatar.pitch);
       camera.up.set(0, 1, 0);
@@ -279,7 +282,7 @@
     }
     camera.updateProjectionMatrix();
     avatarMesh.visible = mode === 'over';
-    avatarMesh.position.set(avatar.x, 0, avatar.y);
+    avatarMesh.position.set(avatar.x, groundAt(avatar.x, avatar.y), avatar.y);
     avatarMesh.rotation.y = -avatar.yaw;
     const pole = avatarMesh.userData.pole; pole.scale.y = eyeH(); pole.position.y = eyeH() / 2;
   }
@@ -306,7 +309,7 @@
     if (m === 'fp') {
       // start from the walker; if it sits inside something, nudge it free
       Core.moveCircle(avPos(), 0, 0, AV_R, [built.colliders, furnColliders]); avatar.x = _pos[0]; avatar.y = _pos[1];
-      avatar.pitch = 0;
+      avatar.pitch = 0; avatar.z = groundAt(avatar.x, avatar.y);
     } else {
       // overhead: put the camera above the walker, looking the way it faces
       orbit.tx = avatar.x; orbit.tz = avatar.y;
@@ -332,7 +335,19 @@
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
   }
-  function floorAt(e) { setNdc(e); return raycaster.ray.intersectPlane(floorPlane, hitPt) ? hitPt : null; }
+  /** The floor point under the pointer; on the garage floor or the stairs, the ray meets that lower surface. */
+  function floorAt(e) {
+    setNdc(e); floorPlane.constant = 0;
+    if (!raycaster.ray.intersectPlane(floorPlane, hitPt)) return null;
+    for (let k = 0; k < 2; k++) {
+      const g = groundAt(hitPt.x, hitPt.z);
+      if (Math.abs(g + floorPlane.constant) < 1e-3) break;
+      floorPlane.constant = -g;
+      if (!raycaster.ray.intersectPlane(floorPlane, hitPt)) { floorPlane.constant = 0; return null; }
+    }
+    floorPlane.constant = 0;
+    return hitPt;
+  }
 
   function bindInput() {
     const el = renderer.domElement;
@@ -412,7 +427,7 @@
     el.addEventListener('dblclick', e => {
       if (mode !== 'over') return;
       const p = floorAt(e); if (!p) return;
-      avatar.x = p.x; avatar.y = p.z; prefs.avatar = { ...avatar }; savePrefs(); dirty = true; updateHud();
+      avatar.x = p.x; avatar.y = p.z; avatar.z = groundAt(p.x, p.z); prefs.avatar = { ...avatar }; savePrefs(); dirty = true; updateHud();
     });
     document.addEventListener('mousemove', e => {
       if (active && mode === 'fp' && document.pointerLockElement === el) look(e.movementX, e.movementY);
@@ -500,9 +515,13 @@
         const sp = (keys.shift ? 10 : 4.5) * dt, sy = Math.sin(avatar.yaw), cy = Math.cos(avatar.yaw);
         const dx = (sy * f + cy * s) * sp, dy = (-cy * f + sy * s) * sp;
         colliderLists[0] = built.colliders; colliderLists[1] = furnColliders;
+        const ox = avatar.x, oy = avatar.y, g0 = groundAt(ox, oy);
         Core.moveCircle(avPos(), dx, dy, AV_R, colliderLists);
+        if (groundAt(_pos[0], _pos[1]) - g0 > MAX_STEP) { _pos[0] = ox; _pos[1] = oy; }   // a ledge, not a step
         avatar.x = _pos[0]; avatar.y = _pos[1]; dirty = true; hudDirty = true;
       }
+      const gz = groundAt(avatar.x, avatar.y);                 // ease onto steps and down drops
+      if (Math.abs(gz - avatar.z) > 1e-3) { avatar.z += (gz - avatar.z) * Math.min(1, dt * 12); if (Math.abs(gz - avatar.z) < 0.01) avatar.z = gz; dirty = true; }
     }
     if (!dirty) { if (hudDirty && t - hudAt > 200) { hudDirty = false; hudAt = t; updateHud(); } return; }
     dirty = false;
@@ -756,7 +775,7 @@
       return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
     },
     meshOf(id) { const m = furnMeshes.get(id); return m && { x: m.position.x, z: m.position.z, rotY: m.rotation.y, w: m.scale.x, h: m.scale.y, d: m.scale.z }; },
-    walkTo(x, y, yaw) { avatar.x = x; avatar.y = y; if (yaw != null) avatar.yaw = yaw; dirty = true; hudDirty = true; },
+    walkTo(x, y, yaw) { avatar.x = x; avatar.y = y; avatar.z = groundAt(x, y); if (yaw != null) avatar.yaw = yaw; dirty = true; hudDirty = true; },
     press(k, down) { keys[k] = down; },
   };
 })();

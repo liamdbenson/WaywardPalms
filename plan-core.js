@@ -230,6 +230,39 @@
     const n = parseInt(m[1], 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
   }
   function roomAt(plan, q) { for (const r of plan.rooms) if (pointInPolygon(q, r.polygon)) return r.id; return null; }
+  /** Floor elevation of a room (ft above the house floor; the garage is below it). */
+  function roomFloor(plan, id) { const r = id && plan.rooms.find(x => x.id === id); return (r && r.floor) || 0; }
+  const STAIR_DIRS = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] };
+  /** A stair's steps from the bottom up, each { poly, z } (top surface); the last one is the landing. */
+  function stairSteps(st) {
+    const d = STAIR_DIRS[st.direction] || STAIR_DIRS.east, alongX = d[0] !== 0, sgn = d[0] + d[1];
+    const xs = st.polygon.map(p => p[0]), ys = st.polygon.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const [a0, a1] = alongX ? [x0, x1] : [y0, y1], start = sgn > 0 ? a0 : a1;
+    const runs = st.treads.slice(); runs.push(Math.max(0, (a1 - a0) - runs.reduce((t, v) => t + v, 0)));
+    const out = []; let s = 0, z = st.base;
+    runs.forEach((run, k) => {
+      z = k === runs.length - 1 ? st.top : z + (st.risers[k] || 0);
+      const p = start + sgn * s, q = start + sgn * (s + run), lo = Math.min(p, q), hi = Math.max(p, q); s += run;
+      out.push({ z, poly: alongX ? [[lo, y0], [hi, y0], [hi, y1], [lo, y1]] : [[x0, lo], [x1, lo], [x1, hi], [x0, hi]] });
+    });
+    return out;
+  }
+  /** Walking surface height at a plan point: stairs, else the room's floor, else the ground outside (plan.grade). */
+  function floorAt(plan, p, strict) {
+    for (const st of plan.stairs || []) if (pointInPolygon(p, st.polygon)) {
+      let z = st.base; for (const sp of stairSteps(st)) if (pointInPolygon(p, sp.poly)) z = sp.z;
+      return z;
+    }
+    const id = roomAt(plan, p);
+    if (id) return roomFloor(plan, id);
+    if (strict) return plan.grade || 0;
+    // a doorway threshold (inside a wall) is level with the higher floor beside it
+    let z = -Infinity;
+    for (const [dx, dy] of NEAR) { const r = roomAt(plan, [p[0] + dx, p[1] + dy]); if (r) z = Math.max(z, roomFloor(plan, r)); }
+    return isFinite(z) ? z : (plan.grade || 0);
+  }
+  const NEAR = [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]];
   /** Paint id for a wall face in `roomId` whose normal (pointing into the room) is `nrm`. */
   function paintFor(plan, roomId, nrm) {
     const fin = plan.finishes; if (!fin || !roomId) return null;
@@ -318,21 +351,43 @@
         const s = f.L * (k / steps);
         for (const sg of [1, -1]) {
           const q = add(add(w.a, mul(f.u, s)), mul(f.n, sg * (f.h + 0.35)));
-          for (const r of plan.rooms) if (r.ceiling && pointInPolygon(q, r.polygon)) hmax = Math.max(hmax, r.ceiling);
+          for (const r of plan.rooms) if (r.ceiling && pointInPolygon(q, r.polygon)) hmax = Math.max(hmax, (r.floor || 0) + r.ceiling);
         }
       }
       return hmax || def;
     });
+  }
+  /** Bottom of each wall: the lowest floor beside it (walls around the sunken garage reach down to it). */
+  function wallBases(plan) {
+    return plan.walls.map(w => {
+      if (w.height != null) return 0;
+      const f = frame(w); let zmin = Infinity;
+      const steps = Math.max(2, Math.ceil(f.L / 2));
+      for (let k = 0; k <= steps; k++) {
+        const s = f.L * (k / steps);
+        for (const sg of [1, -1]) {
+          const q = add(add(w.a, mul(f.u, s)), mul(f.n, sg * (f.h + 0.35)));
+          zmin = Math.min(zmin, floorAt(plan, q, true));   // outside: down to the ground (plan.grade)
+        }
+      }
+      return isFinite(zmin) ? Math.min(0, zmin) : 0;
+    });
+  }
+  /** The floor an opening is walked from: the lower of the floors either side of it (outside is ignored). */
+  function openingFloor(plan, w, o) {
+    const f = frame(w), c = add(w.a, mul(f.u, o.offset)); let z = Infinity;
+    for (const sg of [1, -1]) { const q = add(c, mul(f.n, sg * (f.h + 0.4))); if (roomAt(plan, q)) z = Math.min(z, floorAt(plan, q)); }
+    return isFinite(z) ? z : 0;
   }
   function openingSpan(o, H) {
     const z0 = o.sill || 0;
     const z1 = o.height == null ? H : Math.min(H, z0 + o.height);
     return [z0, z1];
   }
-  function isPassable(o, H) {
+  function isPassable(o, H, floor = 0) {
     if (o.kind === 'window') return false;
     const [z0, z1] = openingSpan(o, H);
-    return z0 <= PASS_SILL && z1 >= Math.min(PASS_HEAD, H);
+    return z0 <= floor + PASS_SILL && z1 - Math.max(z0, floor) >= Math.min(PASS_HEAD, H - floor);
   }
 
   // ---------------------------------------------------------------- validation
@@ -354,7 +409,7 @@
       if (w.height != null && !(w.height > 1 && w.height < 40)) errors.push(`Wall ${w.id}: height ${w.height} ft is out of range`);
     });
     if (errors.length) return { errors, warnings };
-    const J = analyzeJoins(plan.walls), H = wallHeights(plan);
+    const J = analyzeJoins(plan.walls), H = wallHeights(plan), B = wallBases(plan);
     const byWall = new Map(plan.walls.map((w, i) => [w.id, i]));
     const perWall = new Map();
     const oids = new Set();
@@ -367,7 +422,7 @@
       if (s0 < c0 - OPEN_TOL || s1 > c1 + OPEN_TOL)
         errors.push(`Opening ${o.id} (${formatFtIn(o.width)} wide at ${formatFtIn(o.offset)}) runs past wall ${o.wall}, whose clear length is ${formatFtIn(c0)} to ${formatFtIn(c1)}`);
       const [z0, z1] = openingSpan(o, H[i]);
-      if (!(z0 >= 0)) errors.push(`Opening ${o.id}: sill must be ≥ 0`);
+      if (!(z0 >= B[i] - OPEN_TOL)) errors.push(`Opening ${o.id}: sill ${formatFtIn(z0)} is below the bottom of wall ${o.wall} (${formatFtIn(B[i])})`);
       if (o.height != null && !(o.height > 0)) errors.push(`Opening ${o.id}: height must be > 0`);
       if (o.glass != null && typeof o.glass !== 'boolean') errors.push(`Opening ${o.id}: glass must be true or false`);
       if (o.height != null && z0 + o.height > H[i] + OPEN_TOL) warnings.push(`Opening ${o.id}: top (${formatFtIn(z0 + o.height)}) is above wall ${o.wall} height ${formatFtIn(H[i])}; clipped to the wall`);
@@ -430,6 +485,12 @@
         if (!nearEnd) warnings.push(`Walls ${a.id} and ${b.id} cross; split one at the crossing to avoid overlapping geometry`);
       }
     }
+    (plan.stairs || []).forEach(st => {
+      if (!Array.isArray(st.polygon) || st.polygon.length < 3) { errors.push(`Stairs ${st.id}: polygon needed`); return; }
+      if (!STAIR_DIRS[st.direction]) errors.push(`Stairs ${st.id}: direction must be north, south, east or west`);
+      if (!Array.isArray(st.treads) || !Array.isArray(st.risers) || st.risers.length !== st.treads.length + 1) errors.push(`Stairs ${st.id}: needs one more riser than treads`);
+      else if (Math.abs(st.base + st.risers.reduce((t, v) => t + v, 0) - st.top) > 0.02) warnings.push(`Stairs ${st.id}: risers add up to ${formatFtIn(st.risers.reduce((t, v) => t + v, 0))}, not the ${formatFtIn(st.top - st.base)} rise`);
+    });
     plan.rooms.forEach(r => {
       if (!Array.isArray(r.polygon) || r.polygon.length < 3 || Math.abs(polygonArea(r.polygon)) < 0.5)
         errors.push(`Room ${r.id} (${r.name}) needs a polygon with at least 3 points and some area`);
@@ -509,7 +570,8 @@
              uvs: this.uv ? new Float32Array(this.uv) : null };
   };
 
-  const FLOOR_TONES = { garage: [0.62, 0.62, 0.6], bath: [0.86, 0.87, 0.86], closet: [0.74, 0.66, 0.55], default: [0.78, 0.67, 0.52] };
+  const FLOOR_TONES = { garage: [0.62, 0.62, 0.6], bath: [0.86, 0.87, 0.86], closet: [0.74, 0.66, 0.55], default: [0.78, 0.67, 0.52],
+                        stair: [0.66, 0.56, 0.44], stairSide: [0.55, 0.47, 0.38] };
   function floorTone(r) {
     const n = r.name.toLowerCase();
     if (n.includes('garage')) return FLOOR_TONES.garage;
@@ -526,13 +588,13 @@
   function buildScene(plan) {
     const v = validate(plan);
     if (v.errors.length) { const e = new Error('Plan has errors:\n' + v.errors.join('\n')); e.validation = v; throw e; }
-    const J = analyzeJoins(plan.walls), H = wallHeights(plan);
+    const J = analyzeJoins(plan.walls), H = wallHeights(plan), B = wallBases(plan);
     const wallsM = new MeshBuf(), glassM = new MeshBuf(), doorsM = new MeshBuf(), floorsM = new MeshBuf(), ceilM = new MeshBuf(), fixM = new MeshBuf();
     floorsM.col = [];
     const tileM = new MeshBuf();                       // tiled floors carry plank UVs instead of colour
     const tiled = !!(plan.finishes && plan.finishes.floor && plan.floorings && plan.floorings[plan.finishes.floor.material]);
     if (tiled) { tileM.uv = []; tileM.uvAt = plankUV(plan); }
-    const floorFill = (poly, roomIds, tone) => (tiled && roomIds.some(id => floorFor(plan, id)) ? tileM.flat(poly, 0, true) : floorsM.flat(poly, 0, true, tone));
+    const floorFill = (poly, roomIds, tone, z = 0) => (tiled && roomIds.some(id => floorFor(plan, id)) ? tileM.flat(poly, z, true) : floorsM.flat(poly, z, true, tone));
     // Walls carry per-vertex paint colour. Tops, reveals and end caps take the house colour.
     const houseRgb = paintRgb(plan, plan.finishes && plan.finishes.interiorWalls, 'interior');
     wallsM.col = []; wallsM.base = houseRgb;
@@ -543,7 +605,7 @@
     const X = (p, y) => [p[0], y, p[1]];
 
     plan.walls.forEach((w, i) => {
-      const Ji = J[i], f = Ji.frame, Hi = H[i];
+      const Ji = J[i], f = Ji.frame, Hi = H[i], Bi = B[i];
       const tri0 = wallsM.idx.length / 3;
       const ops = (openingsBy.get(w.id) || []).slice().sort((a, b) => a.offset - b.offset);
       const spans = ops.map(o => { const [z0, z1] = openingSpan(o, Hi); return { o, s0: o.offset - o.width / 2, s1: o.offset + o.width / 2, z0, z1 }; });
@@ -565,18 +627,18 @@
           }
         };
         for (const sp of spans) {
-          solid(cur, sp.s0, 0, Hi);
-          solid(sp.s0, sp.s1, 0, sp.z0);
+          solid(cur, sp.s0, Bi, Hi);
+          solid(sp.s0, sp.s1, Bi, sp.z0);
           solid(sp.s0, sp.s1, sp.z1, Hi);
           cur = sp.s1;
         }
-        solid(cur, s1, 0, Hi);
+        solid(cur, s1, Bi, Hi);
       }
       // opening reveals: jambs, sill tops, head soffits
       for (const sp of spans) {
         const jam = (s, dir) => wallsM.quad(X(at(s, -1), sp.z0), X(at(s, 1), sp.z0), X(at(s, 1), sp.z1), X(at(s, -1), sp.z1), [f.u[0] * dir, 0, f.u[1] * dir]);
         jam(sp.s0, 1); jam(sp.s1, -1);
-        if (sp.z0 > 1e-4) wallsM.quad(X(at(sp.s0, -1), sp.z0), X(at(sp.s1, -1), sp.z0), X(at(sp.s1, 1), sp.z0), X(at(sp.s0, 1), sp.z0), [0, 1, 0]);
+        if (sp.z0 > Bi + 1e-4) wallsM.quad(X(at(sp.s0, -1), sp.z0), X(at(sp.s1, -1), sp.z0), X(at(sp.s1, 1), sp.z0), X(at(sp.s0, 1), sp.z0), [0, 1, 0]);
         if (sp.z1 < Hi - 1e-4) wallsM.quad(X(at(sp.s0, -1), sp.z1), X(at(sp.s1, -1), sp.z1), X(at(sp.s1, 1), sp.z1), X(at(sp.s0, 1), sp.z1), [0, -1, 0]);
       }
       // top face: footprint minus full-height openings
@@ -588,21 +650,23 @@
       // end caps: free ends fully; joints where this wall rises above its neighbours
       Ji.ends.forEach((en, e) => {
         const outward = e === 0 ? mul(f.u, -1) : f.u;
-        let zLow = 0;
-        if (en.kind === 'tee') zLow = H[en.other];
-        if (en.kind === 'node') zLow = en.neighbours.length ? Math.min(...en.neighbours.map(k => H[k])) : 0;
-        if (zLow >= Hi - 1e-4) return;
+        // exposed parts of the end: above the neighbours' tops and below their bottoms
+        let zTopN = Bi, zBotN = Bi;
+        if (en.kind === 'tee') { zTopN = H[en.other]; zBotN = B[en.other]; }
+        if (en.kind === 'node' && en.neighbours.length) { zTopN = Math.min(...en.neighbours.map(k => H[k])); zBotN = Math.max(...en.neighbours.map(k => B[k])); }
+        const bands = [[Math.max(Bi, zTopN), Hi], [Bi, Math.min(Hi, zBotN)]].filter(([z0, z1]) => z1 - z0 > 1e-4);
+        if (en.kind === 'free') bands.splice(0, bands.length, [Bi, Hi]);
         const chain = en.kind === 'node' ? [Ji.M[e], en.node, Ji.P[e]] : [Ji.M[e], Ji.P[e]];
-        for (let k = 0; k + 1 < chain.length; k++) {
+        for (const [z0, z1] of bands) for (let k = 0; k + 1 < chain.length; k++) {
           const a = chain[k], b = chain[k + 1], ed = sub(b, a);
           let nn = [ed[1], -ed[0]]; const L = Math.hypot(nn[0], nn[1]) || 1; nn = [nn[0] / L, nn[1] / L];
           if (dot(nn, outward) < 0) nn = mul(nn, -1);
-          wallsM.quad(X(a, zLow), X(b, zLow), X(b, Hi), X(a, Hi), [nn[0], 0, nn[1]]);
+          wallsM.quad(X(a, z0), X(b, z0), X(b, z1), X(a, z1), [nn[0], 0, nn[1]]);
         }
       });
       // door leaves (shown open, as drawn on the plan) and glass
       for (const sp of spans) {
-        const o = sp.o, wdt = sp.s1 - sp.s0, zTop = sp.z1 - 0.02;
+        const o = sp.o, wdt = sp.s1 - sp.s0, zTop = sp.z1 - 0.02, zBot = sp.z0 + 0.02;
         if (o.kind === 'window') {
           const m0 = add(w.a, mul(f.u, sp.s0)), m1 = add(w.a, mul(f.u, sp.s1));
           glassM.quad(X(m0, sp.z0), X(m1, sp.z0), X(m1, sp.z1), X(m0, sp.z1), [f.n[0], 0, f.n[1]]);
@@ -614,32 +678,34 @@
             const s = hg === 'start' ? sp.s0 + DOOR_LEAF_T / 2 : sp.s1 - DOOR_LEAF_T / 2;
             const base = add(add(w.a, mul(f.u, s)), mul(f.n, sideSign * (f.h + leafW / 2)));
             const ang = Math.atan2(f.n[1], f.n[0]);
-            if (!o.glass) { doorsM.box(base[0], 0.02, base[1], leafW, zTop - 0.02, DOOR_LEAF_T, ang); continue; }
+            if (!o.glass) { doorsM.box(base[0], zBot, base[1], leafW, zTop - zBot, DOOR_LEAF_T, ang); continue; }
             // glass door: a narrow frame (2 1/2" stiles, 7" bottom rail, 3" top rail) around a glass pane
             const sw = 2.5 / 12, rb = 7 / 12, rt = 3 / 12, inner = leafW - 2 * sw;
             const at2 = x => add(base, mul(f.n, x));
-            for (const x of [-(leafW / 2 - sw / 2), leafW / 2 - sw / 2]) { const q = at2(x); doorsM.box(q[0], 0.02, q[1], sw, zTop - 0.02, DOOR_LEAF_T, ang); }
-            doorsM.box(base[0], 0.02, base[1], inner, rb, DOOR_LEAF_T, ang);
+            for (const x of [-(leafW / 2 - sw / 2), leafW / 2 - sw / 2]) { const q = at2(x); doorsM.box(q[0], zBot, q[1], sw, zTop - zBot, DOOR_LEAF_T, ang); }
+            doorsM.box(base[0], zBot, base[1], inner, rb, DOOR_LEAF_T, ang);
             doorsM.box(base[0], zTop - rt, base[1], inner, rt, DOOR_LEAF_T, ang);
             const g0 = at2(-inner / 2), g1 = at2(inner / 2);
-            glassM.quad(X(g0, 0.02 + rb), X(g1, 0.02 + rb), X(g1, zTop - rt), X(g0, zTop - rt), [f.u[0], 0, f.u[1]]);
+            glassM.quad(X(g0, zBot + rb), X(g1, zBot + rb), X(g1, zTop - rt), X(g0, zTop - rt), [f.u[0], 0, f.u[1]]);
           }
         }
       }
       // colliders: footprint pieces between walkable openings
       let cuts = [[-1e9, 1e9]];
-      for (const sp of spans) if (isPassable(sp.o, Hi)) cuts = cuts.flatMap(([a, b]) => [[a, Math.min(b, sp.s0)], [Math.max(a, sp.s1), b]]).filter(([a, b]) => b - a > 1e-4);
+      for (const sp of spans) sp.floor = openingFloor(plan, w, sp.o);
+      for (const sp of spans) if (isPassable(sp.o, Hi, sp.floor)) cuts = cuts.flatMap(([a, b]) => [[a, Math.min(b, sp.s0)], [Math.max(a, sp.s1), b]]).filter(([a, b]) => b - a > 1e-4);
       for (const [a, b] of cuts) { const piece = footprintSlab(w, Ji, fp, a, b); if (piece.length >= 3) colliders.push({ poly: piece, kind: 'wall', id: w.id }); }
       wallInfo.push({ id: w.id, height: Hi, length: f.L, clear: Ji.clear, footprint: fp, joins: Ji.ends.map(e => e.kind),
                       tri: [tri0, wallsM.idx.length / 3] });
       for (const sp of spans) {
         const c = add(w.a, mul(f.u, sp.o.offset));
         openInfo.push({ id: sp.o.id, wall: w.id, kind: sp.o.kind, center: c, s0: sp.s0, s1: sp.s1, z0: sp.z0, z1: sp.z1,
-                        passable: isPassable(sp.o, Hi), jambs: [add(w.a, mul(f.u, sp.s0)), add(w.a, mul(f.u, sp.s1))] });
-        if (sp.z0 <= 1e-4) {          // threshold floor under walk-through openings: tiled if either side is
+                        passable: isPassable(sp.o, Hi, sp.floor), floor: sp.floor, jambs: [add(w.a, mul(f.u, sp.s0)), add(w.a, mul(f.u, sp.s1))] });
+        if (sp.z0 <= sp.floor + 1e-4) {   // threshold floor under walk-through openings: tiled if either side is
           const slab = footprintSlab(w, Ji, fp, sp.s0, sp.s1);
           const sides = [1, -1].map(sg => roomAt(plan, add(c, mul(f.n, sg * (f.h + 0.3)))));
-          if (slab.length >= 3) floorFill(slab, sides, FLOOR_TONES.default);
+          const sideRoom = plan.rooms.find(r => r.id === (sides[0] || sides[1]) && (r.floor || 0) === sp.floor) || plan.rooms.find(r => r.id === (sides[0] || sides[1]));
+          if (slab.length >= 3) floorFill(slab, sides, sideRoom ? floorTone(sideRoom) : FLOOR_TONES.default, Math.max(sp.z0, Bi));
         }
       }
     });
@@ -687,7 +753,7 @@
       }
       colliders.push({ poly: p, kind: 'solid', id: sd.id });
     }
-    for (const sp of openInfo) if (sp.kind === 'window' && sp.z0 <= PASS_SILL) {
+    for (const sp of openInfo) if (sp.kind === 'window' && sp.z0 <= sp.floor + PASS_SILL) {
       const w = plan.walls.find(x => x.id === sp.wall), i = plan.walls.indexOf(w);
       const piece = footprintSlab(w, J[i], footprint(w, J[i]), sp.s0, sp.s1);
       if (piece.length >= 3) colliders.push({ poly: piece, kind: 'glass', id: sp.id });
@@ -709,8 +775,39 @@
     // floors and ceilings per room
     const roomFloorArea = {}, roomCeilingArea = {};
     for (const r of plan.rooms) {
-      roomFloorArea[r.id] = floorFill(r.polygon, [r.id], floorTone(r));
-      roomCeilingArea[r.id] = ceilM.flat(r.polygon, r.ceiling || plan.defaults.wallHeight, false);
+      roomFloorArea[r.id] = floorFill(r.polygon, [r.id], floorTone(r), r.floor || 0);
+      roomCeilingArea[r.id] = ceilM.flat(r.polygon, (r.floor || 0) + (r.ceiling || plan.defaults.wallHeight), false);
+    }
+    // stairs: a solid block per step, and a guard on the open side(s)
+    const stairInfo = [];
+    for (const st of plan.stairs || []) {
+      const steps = stairSteps(st);
+      for (const sp of steps) {
+        floorsM.flat(sp.poly, sp.z, true, FLOOR_TONES.stair);
+        const p = sp.poly;
+        for (let k = 0; k < p.length; k++) {
+          const a = p[k], b = p[(k + 1) % p.length], ed = sub(b, a);
+          let nn = [ed[1], -ed[0]]; const L = Math.hypot(nn[0], nn[1]) || 1; nn = [nn[0] / L, nn[1] / L];
+          const mid = mul(add(a, b), 0.5); if (pointInPolygon(add(mid, mul(nn, 0.01)), p)) nn = mul(nn, -1);
+          floorsM.quad(X(a, st.base), X(b, st.base), X(b, sp.z), X(a, sp.z), [nn[0], 0, nn[1]], FLOOR_TONES.stairSide);
+        }
+      }
+      for (const side of st.rails || []) {
+        const d = STAIR_DIRS[side]; if (!d) continue;
+        const RT = 0.125;
+        for (const sp of steps) {
+          const xs = sp.poly.map(q => q[0]), ys = sp.poly.map(q => q[1]);
+          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+          const poly = d[0] > 0 ? [[x1 - RT, y0], [x1, y0], [x1, y1], [x1 - RT, y1]] : d[0] < 0 ? [[x0, y0], [x0 + RT, y0], [x0 + RT, y1], [x0, y1]]
+            : d[1] > 0 ? [[x0, y1 - RT], [x1, y1 - RT], [x1, y1], [x0, y1]] : [[x0, y0], [x1, y0], [x1, y0 + RT], [x0, y0 + RT]];
+          const cx = (poly[0][0] + poly[2][0]) / 2, cz = (poly[0][1] + poly[2][1]) / 2, lx = Math.abs(poly[2][0] - poly[0][0]), lz = Math.abs(poly[2][1] - poly[0][1]);
+          doorsM.box(cx, sp.z + 2.85, cz, lx, 0.15, lz, 0);                             // top rail, 3' above the tread
+          const p0 = d[0] ? [cx, Math.min(y0, y1) + 0.06] : [x0 + 0.06, cz];          // one post per step
+          doorsM.box(d[0] ? cx : p0[0], sp.z, d[0] ? cz : p0[1], RT, 2.85, RT, 0);
+          colliders.push({ poly, kind: 'rail', id: st.id });
+        }
+      }
+      stairInfo.push({ id: st.id, steps: steps.map(sp => ({ z: sp.z, poly: sp.poly })) });
     }
     for (const c of colliders) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -721,8 +818,8 @@
     for (const w of plan.walls) for (const p of [w.a, w.b]) { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }
     const meshes = { walls: wallsM.out(), glass: glassM.out(), doors: doorsM.out(), floors: floorsM.out(), ceilings: ceilM.out(), fixtures: fixM.out(), tile: tileM.out(), baseboards: bbM.out() };
     return {
-      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, paintArea, floorTakeoff: floorTakeoff(plan), baseboardFeet, baseboardRuns, roomFloorArea, roomCeilingArea, colliders,
-      warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H),
+      meshes, walls: wallInfo, openings: openInfo, fixtures: fixtureInfo, stairs: stairInfo, paintArea, floorTakeoff: floorTakeoff(plan), baseboardFeet, baseboardRuns, roomFloorArea, roomCeilingArea, colliders,
+      warnings: v.warnings, bounds: [bx0, by0, bx1, by1], maxHeight: Math.max(...H), minFloor: Math.min(0, ...B),
       stats: { walls: wallInfo.length, openings: openInfo.length, fixtures: fixtureInfo.length,
                triangles: Object.values(meshes).reduce((s, m) => s + m.indices.length / 3, 0) },
     };
@@ -807,7 +904,7 @@
 
   return {
     UNIT, formatFtIn, parseLength, polygonArea, pointInPolygon, polygonsOverlap, triangulate,
-    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, paintFor, paintLayout, faceRuns, hexRgb, floorFor, floorTakeoff, plankUV, openingSpan, isPassable,
+    frame, analyzeJoins, footprint, fixtureFootprint, wallHeights, wallBases, floorAt, stairSteps, paintFor, paintLayout, faceRuns, hexRgb, floorFor, floorTakeoff, plankUV, openingSpan, isPassable,
     validate, buildScene, furnitureRect, furnitureColliders, moveCircle, circleHits, nearestWallFace,
   };
 });

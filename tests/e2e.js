@@ -75,7 +75,12 @@ const assert = require('assert');
   // first person: walk through a door, stop at a wall
   const door = await page.evaluate(() => {
     const B = WP3D.built();
-    const d = B.openings.find(o => o.kind === 'door' && o.passable && o.s1 - o.s0 > 2.5 && o.id !== 'x');
+    const room = q => WP_PLAN.rooms.find(r => PlanCore.pointInPolygon(q, r.polygon));
+    const d = B.openings.find(o => {           // an interior door with house-level floors on both sides
+      if (!(o.kind === 'door' && o.passable && o.s1 - o.s0 > 2.5)) return false;
+      const w = WP_PLAN.walls.find(x => x.id === o.wall), f = PlanCore.frame(w);
+      return [1, -1].every(sg => { const r = room([o.center[0] + f.n[0] * sg * 2.5, o.center[1] + f.n[1] * sg * 2.5]); return r && !r.floor; });
+    });
     const w = WP_PLAN.walls.find(x => x.id === d.wall), f = PlanCore.frame(w);
     return { c: d.center, n: f.n, h: f.h };
   });
@@ -118,6 +123,30 @@ const assert = require('assert');
   assert.strictEqual(st2.mode, 'over');
   assert.ok(Math.abs(st2.orbit.tx - st.avatar.x) < 1e-6 && Math.abs(st2.orbit.tz - st.avatar.y) < 1e-6);
   ok('V switches to overhead above the walker; V again walks from the same spot');
+  {
+  await page.keyboard.press('v'); await page.waitForTimeout(200);
+  // garage: walk up the stairs to the laundry door; a 2' ledge stops the walker
+  const stair = await page.evaluate(() => WP_PLAN.stairs[0]);
+  const xs = stair.polygon.map(p => p[0]), ys = stair.polygon.map(p => p[1]);
+  const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+  await page.evaluate(([x, y]) => WP3D.walkTo(x, y, Math.PI / 2), [Math.min(...xs) - 2, midY]);     // facing east, up the flight
+  let z0 = (await page.evaluate(() => WP3D.state())).avatar.z;
+  assert.ok(Math.abs(z0 - stair.base) < 0.01, `walker starts on the garage floor (${z0})`);
+  await page.keyboard.down('w');
+  let top = z0;
+  for (let t = 0; t < 60; t++) { await page.waitForTimeout(100); top = (await page.evaluate(() => WP3D.state())).avatar.z; if (top > -0.01) break; }
+  await page.keyboard.up('w');
+  assert.ok(top > -0.05, `climbed to the landing (z ${top.toFixed(2)})`);
+  ok(`first person: the garage stairs climb ${(-stair.base * 12).toFixed(2)}" to the landing`);
+  await page.evaluate(([x, y]) => WP3D.walkTo(x, y, 0), [Math.max(...xs) - 1, Math.max(...ys) + 3]);   // garage floor south of the landing, facing north
+  const before = await page.evaluate(() => WP3D.state());
+  await page.keyboard.down('w'); await page.waitForTimeout(1500); await page.keyboard.up('w');
+  const after = await page.evaluate(() => WP3D.state());
+  assert.ok(after.avatar.z < -2 && after.avatar.y > Math.max(...ys) - 0.2, `stopped below the landing edge (y ${after.avatar.y.toFixed(2)}, z ${after.avatar.z.toFixed(2)})`);
+  ok('first person: from the garage floor the stair rail and the landing edge stop the walker');
+
+  }
+  await page.keyboard.press('v'); await page.waitForTimeout(200);
 
   // edit dimensions: change a wall thickness (valid), then an impossible opening (rejected)
   await page.click('#v3-edit summary');
